@@ -1,0 +1,29 @@
+{
+  "name": "@ainova-systems/herdr-code",
+  "version": "0.1.0",
+  "description": "Open the current Herdr Desktop terminal folder in VS Code, locally or over Remote - SSH.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "herdr-code": "bin/herdr-code.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin/herdr-code.js",
+    "mods/herdr-code/mod.json",
+    "mods/herdr-code/main.js",
+    "mods/herdr-code/code.js",
+    "RECIPE.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ainova-systems/herdr-code.git"
+  },
+  "scripts": {
+    "test": "node test/helpers.test.mjs && node test/launch.test.mjs && node test/cli.test.mjs",
+    "smoke": "node test/smoke.mjs",
+    "smoke:pack": "node test/smoke.mjs --pack"
+  }
+}
