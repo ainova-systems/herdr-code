@@ -151,6 +151,7 @@ function planFor(dir, action, state, current) {
   return { move, write };
 }
 
+// Applies a step and returns { commit, rollback }. The lock folder holds the originals until then.
 function deploy(home, mods, dir, action, before, data, current) {
   mkdirSync(home, { recursive: true });
   directory(home);
@@ -185,7 +186,10 @@ function deploy(home, mods, dir, action, before, data, current) {
       written.push(receipt);
     }
   } catch (error) {
-    // Roll back only our own bytes. Keep the backup on any conflict.
+    rollback(error);
+  }
+  // Roll back only our own bytes. Keep the backup on any conflict.
+  function rollback(error) {
     try {
       for (const name of written.reverse()) {
         const path = join(dir, name);
@@ -199,17 +203,22 @@ function deploy(home, mods, dir, action, before, data, current) {
       }
       if (created) rmdirSync(dir);
       rmdirSync(backup);
-    } catch (rollback) {
-      throw Error(error.message + ". Recovery incomplete (" + rollback.message + "). Inspect " + backup);
+    } catch (failure) {
+      throw Error(error.message + ". Recovery incomplete (" + failure.message + "). Inspect " + backup);
     }
     throw error;
   }
-  for (const name of moved) unlinkSync(join(backup, name));
-  rmdirSync(backup);
-  if (action === "remove") {
-    try { rmdirSync(dir); }
-    catch (error) { if (error.code !== "ENOTEMPTY") throw error; }
-  }
+  return {
+    rollback,
+    commit() {
+      for (const name of moved) unlinkSync(join(backup, name));
+      rmdirSync(backup);
+      if (action === "remove" && directory(dir)) {
+        try { rmdirSync(dir); }
+        catch (error) { if (error.code !== "ENOTEMPTY") throw error; }
+      }
+    },
+  };
 }
 
 const older = (a, b) => {
@@ -219,7 +228,26 @@ const older = (a, b) => {
   return false;
 };
 
-function main(action, ...extra) {
+// Places or removes the Code button through the shared layout helper, after the mod changed.
+// Resolves the helper's result; "manual" means it changed nothing and returned a step for the person.
+async function placeButton(home) {
+  const { syncLayout } = await import("../lib/herdr-layout.js");
+  return syncLayout({ home, herdrApp: "herdr-app" });
+}
+
+async function buttonStatus(home) {
+  const { layoutStatus } = await import("../lib/herdr-layout.js");
+  return layoutStatus(home);
+}
+
+function describeButton(layout) {
+  if (!layout.placed) return "button not placed";
+  if (layout.modified?.length) return "button layout edited by hand (" + layout.modified.join(", ") + ")";
+  if (!layout.extensions?.includes("code")) return "button not placed";
+  return layout.shown ? "button shown" : "button placed, the window shows the layout \"" + layout.active + "\"";
+}
+
+async function main(action, ...extra) {
   if (!action || ["--help", "-h"].includes(action)) return console.log(usage);
   if (action === "--version") return console.log(pkg.version);
   if (extra.length || !actions.includes(action)) throw Error(usage);
@@ -229,51 +257,84 @@ function main(action, ...extra) {
   const data = payload(source), current = record(pkg.version, data);
   const report = message => console.log("herdr-code: " + message + " (" + dir + ")");
   const present = directory(home) && directory(mods);
+
+  // Decide the mod step: null when the mod already matches.
+  let step = null, done;
   if (action === "repair") {
     let state;
     try { state = present ? inspect(dir, current) : "absent"; }
     catch (error) {
       const plan = directory(dir) && (foreign(dir, readdirSync(dir)), diagnose(dir, current));
       if (!plan) throw error;
-      check(data, current);
-      deploy(home, mods, dir, "repair", { state: "repair", move: plan }, data, current);
-      return report("repaired");
+      step = { state: "repair", move: plan };
+      done = "repaired";
     }
-    if (state === "absent") throw Error("Mod absent. Run install.");
-    if (state === "installed") return report("installed, nothing to repair");
-    if (state === "adoptable") throw Error("Unowned copy. Run install to adopt it.");
-    throw Error("Installed copy is intact at another version. Run update.");
-  }
-  const state = present ? inspect(dir, current) : "absent";
-  if (action === "status") {
-    if (state === "different") {
+    if (!step) {
+      if (state === "absent") throw Error("Mod absent. Run install.");
+      if (state === "adoptable") throw Error("Unowned copy. Run install to adopt it.");
+      if (state === "different") throw Error("Installed copy is intact at another version. Run update.");
+      done = "installed, nothing to repair";
+    }
+  } else {
+    const state = present ? inspect(dir, current) : "absent";
+    if (action === "status") {
+      let text = state;
+      if (state === "different") {
+        const version = JSON.parse(read(join(dir, receipt))).version;
+        text = "different (" + version + " installed, " + pkg.version + " available; run update)";
+      }
+      if (present) text += ", " + describeButton(await buttonStatus(home));
+      return report(text);
+    }
+    if (state === "absent" && action === "update") throw Error("Mod absent. Run install first.");
+    if (state === "adoptable" && action !== "install") throw Error("Unowned copy. Run install to adopt it first.");
+    if (state === "different" && action === "install") {
       const version = JSON.parse(read(join(dir, receipt))).version;
-      return report("different (" + version + " installed, " + pkg.version + " available; run update)");
+      if (!older(version, pkg.version))
+        throw Error("Version " + version + " is installed. Run update to switch to " + pkg.version + ".");
     }
-    return report(state);
+    if (action === "remove") {
+      if (state !== "absent") step = { state, move: planFor(dir, action, state, current).move };
+      done = state === "absent" ? "absent" : "removed";
+    } else if (state === "installed") {
+      done = action === "update" ? "up to date" : "installed";
+    } else {
+      step = { state, move: planFor(dir, action, state, current).move };
+      done = state === "adoptable" ? "adopted" : state === "different" ? "updated to " + pkg.version : "installed";
+    }
   }
-  if (state === "absent" && action === "remove") return report("absent");
-  if (state === "absent" && action === "update") throw Error("Mod absent. Run install first.");
-  if (state === "adoptable" && action !== "install") throw Error("Unowned copy. Run install to adopt it first.");
-  if (state === "different" && action === "install") {
-    const version = JSON.parse(read(join(dir, receipt))).version;
-    if (!older(version, pkg.version))
-      throw Error("Version " + version + " is installed. Run update to switch to " + pkg.version + ".");
+  if (step && action !== "remove") check(data, current);
+
+  // The mod step stays revertible until the button follows it. Without a profile there is no layout.
+  const change = step ? deploy(home, mods, dir, action, step, data, current) : null;
+  let layout;
+  try {
+    layout = directory(home) ? await placeButton(home) : { state: "unchanged", message: "no Herdr profile" };
+  } catch (error) {
+    const failure = Error("The button could not be placed, so the mod was left as it was: " + error.message);
+    if (change) change.rollback(failure);
+    throw failure;
   }
-  if (state === "installed" && action !== "remove") return report(action === "update" ? "up to date" : "installed");
-  if (action !== "remove") check(data, current);
-  const move = planFor(dir, action, state, current).move;
-  deploy(home, mods, dir, action, { state, move }, data, current);
-  report(action === "remove" ? "removed" : state === "adoptable" ? "adopted" :
-    state === "different" ? "updated to " + pkg.version : "installed");
+  // Removal must leave no button behind: if the layout stays, the mod stays too.
+  if (layout.state === "manual" && action === "remove") {
+    change?.rollback(Error("The button was not removed, so the mod was kept. " + layout.manual));
+    throw Error("The button was not removed. " + layout.manual);
+  }
+  change?.commit();
+  report(done);
+  if (layout.state === "manual") {
+    console.log("herdr-code: the Code button was not placed; the palette entry Open in VS Code works. Manual step:");
+    console.log(layout.manual);
+  } else if (layout.state !== "unchanged") {
+    console.log("herdr-code: " + layout.message);
+  }
 }
 
 // npx runs this file through a link in node_modules/.bin. Tests import it without running it.
 const invoked = (() => { try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
 if (invoked) {
-  try { main(...process.argv.slice(2)); }
-  catch (error) {
+  main(...process.argv.slice(2)).catch(error => {
     console.error("herdr-code: " + error.message);
     process.exitCode = 1;
-  }
+  });
 }

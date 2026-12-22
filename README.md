@@ -24,6 +24,12 @@ The package comes from the public npm registry; no Git access is needed. Herdr r
 
 The installer uses `HERDR_APP_HOME` when it is set, otherwise `~/.config/herdr-app`. Use the same profile as your Herdr Desktop. Each change is checked with `herdr-app check` in a temporary profile first. If the Code button or the palette entry has not appeared, restart Herdr Desktop.
 
+### The button
+
+Herdr's own layouts and mods are read-only, so the button lives in a managed copy: the layout **Herdr + extensions** (`layouts/herdr-extensions.json`) with its tab row `mods/herdr-extensions-tabs/`, composed from the main layout and tab row your Herdr installed. When the window shows Herdr's main layout, the installer switches it to the copy, carrying over your Look choices for main. The same managed layout also carries the buttons of [Operator + Tasks](https://github.com/ainova-systems/operator-autopilot) when that extension is installed; either can be installed or removed first.
+
+When placement is not safe, for example when you use a layout of your own or the managed files were edited by hand, the installer changes no layout and prints the manual step; the palette entry works anyway. `status` reports whether the button is shown. To go back to Herdr's layout at any time, choose it in Settings > Look.
+
 ## Use
 
 - **Left click Code**, or choose **Open in VS Code** in the palette (Ctrl+Shift+P, Cmd+Shift+P on macOS): the active terminal's folder opens in a new VS Code window.
@@ -63,7 +69,7 @@ npx --yes @ainova-systems/herdr-code@latest remove
 | `status` | Reports `absent`, `adoptable`, `installed` or `different` without changing anything. A conflict exits nonzero and says what to do. |
 | `update` | Switches an intact install to the version you run, newer or older. For a rollback, run `npx @ainova-systems/herdr-code@<version> update`. |
 | `repair` | Restores managed files that are missing or still hold bytes of a published release, and adopts an unowned 0.1.0 copy. It refuses when a file holds your own edits. |
-| `remove` | Removes only verified managed files and the receipt. Keeps `code-hosts.json` and Herdr's `jsconfig.json` and `gpui-kit.d.ts`. |
+| `remove` | Removes the button, then only verified managed files and the receipt. Keeps `code-hosts.json` and Herdr's `jsconfig.json` and `gpui-kit.d.ts`. If the button cannot be taken away safely, the mod stays and the manual step is printed. |
 
 The receipt `.herdr-code.json` in the mod folder records the version and a SHA-256 digest of the managed files. Edited files, foreign JavaScript, linked files or a damaged receipt stop every change: back up your edits, restore the original files or move the folder aside, then run the command again. A failed step rolls back what it wrote. Changes are serialized with a temporary `.herdr-code.lock` folder in the profile; if a run was interrupted, look there for the saved originals before you remove it.
 
@@ -75,7 +81,7 @@ The receipt `.herdr-code.json` in the mod folder records the version and a SHA-2
 
 - The mod reads the active space, its panes, the machines and the platform, and runs the local VS Code CLI with the folder as one separate argument. For remote spaces, the remote terminal supplies only the folder; the SSH host comes only from your local `code-hosts.json`.
 - It makes no network requests itself. VS Code makes the SSH connection. The help link opens Microsoft's documentation only when you click it.
-- The installer writes only its own files in your Herdr profile. It leaves Herdr's own layouts and mods, your SSH config, key bindings and `settings.json` alone.
+- The installer writes its mod folder and, for the button, the managed layout files listed above with their receipt `.herdr-extensions-layout.json`. It may switch the shown layout (`shared.json`) and copy your main layout choices to the managed layout once (`settings.json`). It never edits Herdr's own layouts and mods, a layout of your own, your SSH config or key bindings.
 
 ## Development
 

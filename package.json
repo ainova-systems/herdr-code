@@ -27,6 +27,7 @@
   },
   "files": [
     "bin/herdr-code.js",
+    "lib/herdr-layout.js",
     "mods/herdr-code/mod.json",
     "mods/herdr-code/main.js",
     "mods/herdr-code/code.js",
@@ -38,7 +39,7 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --test test/helpers.test.mjs test/launch.test.mjs test/cli.test.mjs",
+    "test": "node --test test/helpers.test.mjs test/launch.test.mjs test/button.test.mjs test/cli.test.mjs",
     "smoke": "node test/smoke.mjs",
     "smoke:pack": "node test/smoke.mjs --pack"
   }

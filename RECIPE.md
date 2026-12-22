@@ -23,7 +23,7 @@ Install the Remote - SSH extension in VS Code, add the machine as a `Host` in yo
 
 ## What you see
 
-- **Code button**, top right in the tab row, immediately left of Files: 28 px high, 7 px corners, 9 px horizontal padding, a 14 px icon and the label "Code" in 12.5 px text, muted like Files and Changes, with the theme's hover color. Its tooltip names both clicks.
+- **Code button**, top right in the tab row, immediately left of Files and styled like it: 28 px high, 7 px corners, 9 px horizontal padding, a 14 px pen icon and the label "Code" in 12.5 px muted text, with the theme's hover color.
 - **Opening**: a 390 px overlay reads "Opening VS Code…" with 16 px padding and closes once VS Code starts.
 - **SSH host settings** (390 px overlay): the theme's popover colors, 13 px type, 18 px padding and 12 px gaps. A semibold, truncated title "VS Code · <machine>", two muted lines ("Enter the alias after Host in your SSH config." and "Clear it to disconnect this shortcut."), a 32 px input with an 8 px inset, thin input border and 6 px corners, an accent link "How to add an SSH host in VS Code ↗", and Cancel and Save on the right, 10 px apart, Save with inverted colors. Errors show in the theme's first red.
 
@@ -40,7 +40,7 @@ Install the Remote - SSH extension in VS Code, add the machine as a `Host` in yo
 - `mods/herdr-code/mod.json`: `place: "none"`, `overlay.width: 390`, a palette entry "Open in VS Code" running `mod.open` with `args.name: "herdr-code"`.
 - `mods/herdr-code/main.js`: a GPUI Kit `View` with a loading div or the settings form (GPUI Base `v_flex`, `h_flex`, `InputState`, `Input`). It uses `props()` (`overlay`, optional `settings: true` and `terminal`), `spaces()`, `panes()`, `machines()`, `window().platform`, `appHome()`, `home()`, `readTextFile` and `writeTextFile` (with the original text as the expected value), `exec`, `notify`, `closeOverlay`, `theme()` and the click context's `open_url`.
 - `mods/herdr-code/code.js`: pure helpers for parsing `code-hosts.json`, editing it, choosing the pane, revalidating it and building the command.
-- The button: Herdr's shipped `main` layout and its `sheet-tabs` mod are read-only, so the installer composes a managed copy of the locally installed ones with a button that calls `openOverlay({ mod: "herdr-code", props: { terminal } })` on left click and `openOverlay({ mod: "herdr-code", props: { settings: true } })` on right click, placed before Files.
+- The button: Herdr's shipped `main` layout and its `sheet-tabs` mod are read-only, so the installer composes a managed copy of the locally installed ones (layout `herdr-extensions`, tab row `herdr-extensions-tabs`) with the shared helper `lib/herdr-layout.js`. The button opens `herdr-code` without props on left click and with `{ settings: true }` on right click, placed before Files.
 - Programs: the local VS Code CLI `code` (`code.cmd` on Windows), through `exec` with `on: null`, `cwd: home()` and a 15 second timeout, the folder as its own last argument.
 
 ## Watch out
