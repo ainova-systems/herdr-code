@@ -251,18 +251,24 @@ async function describeButton(home) {
 // Herdr writes these editor files into every mod folder it sees. Uninstall deletes them with the
 // folder when nothing else is in it. An open window can write them again right after, so the
 // folder is checked a few times. Returns "none", "removed", "kept" (with the other names) or "again".
+// A failure here never turns the finished uninstall into an error: it is reported as "failed".
 function cleanFolder(dir) {
   const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
-  for (let round = 0; round < 4; round++) {
-    if (!directory(dir)) return { state: round ? "removed" : "none" };
-    const names = readdirSync(dir);
-    const other = names.filter(name => !generated.includes(name) || !stat(join(dir, name))?.isFile());
-    if (other.length) return { state: round ? "again" : "kept", other };
-    for (const name of names) unlinkSync(join(dir, name));
-    try { rmdirSync(dir); } catch (error) { if (error.code !== "ENOENT" && error.code !== "ENOTEMPTY") throw error; }
-    pause();
+  const gone = error => { if (error.code !== "ENOENT") throw error; };
+  try {
+    for (let round = 0; round < 4; round++) {
+      if (!directory(dir)) return { state: round ? "removed" : "none" };
+      const names = readdirSync(dir);
+      const other = names.filter(name => !generated.includes(name) || !stat(join(dir, name))?.isFile());
+      if (other.length) return { state: "kept", other };
+      for (const name of names) try { unlinkSync(join(dir, name)); } catch (error) { gone(error); }
+      try { rmdirSync(dir); } catch (error) { if (error.code !== "ENOTEMPTY") gone(error); }
+      pause();
+    }
+    return { state: directory(dir) ? "again" : "removed" };
+  } catch (error) {
+    return { state: "failed", error: error.code ?? error.message };
   }
-  return { state: directory(dir) ? "again" : "removed" };
 }
 
 async function removeAll(home, mods, dir, step, data, current, report, done) {
@@ -284,7 +290,8 @@ async function removeAll(home, mods, dir, step, data, current, report, done) {
   announce(before);
   if (folder.state === "removed") console.log("herdr-code: deleted the folder " + dir + " with the editor files Herdr wrote there");
   if (folder.state === "kept") console.log("herdr-code: kept the folder " + dir + ", because it holds other files: " + folder.other.join(", "));
-  if (folder.state === "again") console.log("herdr-code: Herdr wrote files into " + dir + " again; close Herdr Desktop and run uninstall once more to delete the folder");
+  if (folder.state === "again") console.log("herdr-code: Herdr wrote its editor files into " + dir + " again; close Herdr Desktop and run uninstall once more to delete the folder");
+  if (folder.state === "failed") console.log("herdr-code: could not delete the folder " + dir + " (" + folder.error + "); close Herdr Desktop and run uninstall once more");
   if (step) console.log("herdr-code: kept on purpose: your SSH host aliases in " + join(home, "code-hosts.json") +
     " and any Look choices for the layout \"" + "herdr-code" + "\" in " + join(home, "settings.json") + ".");
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { run as execute } from "./process.mjs";
 import {
-  appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
+  appendFileSync, chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
   readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
@@ -199,6 +199,21 @@ test("uninstall deletes Herdr's editor files with the folder, also when left by 
   rmSync(join(dir, "notes.txt"));
   run("install");
   assert.match(run("status"), /installed/);
+});
+
+test("a folder that cannot be deleted leaves the uninstall successful and says what to do", { skip: process.platform === "win32" || process.getuid?.() === 0 }, t => {
+  const { dir, run } = profile(t);
+  run("install");
+  writeFileSync(join(dir, "jsconfig.json"), "{}");
+  run("uninstall");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "jsconfig.json"), "{}");
+  chmodSync(dir, 0o555);
+  t.after(() => { try { chmodSync(dir, 0o755); } catch { /* already deleted */ } });
+  const out = run("uninstall");
+  assert.match(out, /not installed, nothing to uninstall[\s\S]*could not delete the folder .*herdr-code \(EACCES\); close Herdr Desktop and run uninstall once more/);
+  chmodSync(dir, 0o755);
+  assert.match(run("uninstall"), /deleted the folder/);
 });
 
 test("uninstall deletes the editor files again when an open window writes them right after", t => {
