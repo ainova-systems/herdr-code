@@ -86,7 +86,7 @@ It works with Herdr Desktop open or closed, and after an install by any earlier 
 
 1. It takes the Code button out of every layout that holds it, before the mod goes, so the window never names a missing mod. In a layout of your own that nobody changed since, the file comes back byte for byte; otherwise only the button's own nodes go.
 2. When the copy **Herdr + Code** holds nothing else, it is deleted and the window shows Herdr's main layout again. When something else was added to it, for example another mod's block, the copy stays without the button and the uninstall says so. A later uninstall deletes it once that content is gone, even after the mod itself is gone.
-3. It removes the mod folder `mods/herdr-code` (Herdr's own `jsconfig.json` and `gpui-kit.d.ts` there stay) and the receipts `.herdr-code.json` and `.herdr-code-layout.json`. An unchanged layout written by an earlier version of this package is removed too; an edited one is kept and reported.
+3. It removes the mod folder `mods/herdr-code`, including the editor files `jsconfig.json` and `gpui-kit.d.ts` Herdr writes there (also when an earlier uninstall left them behind, and again if the open window writes them right after), and the receipts `.herdr-code.json` and `.herdr-code-layout.json`. If the folder holds any other file, it stays and the uninstall names those files. An unchanged layout written by an earlier version of this package is removed too; an edited one is kept and reported.
 
 Kept on purpose: your SSH host aliases in `code-hosts.json` and your Look choices for the layout `herdr-code` under `layouts` in `settings.json`, both in your Herdr profile, so a later install picks them up again. Delete them by hand if you no longer want them.
 

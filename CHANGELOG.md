@@ -6,7 +6,7 @@
 
 - The installer places and removes only its own button and keeps everything else in the window untouched. On Herdr's main layout it works in a personal copy, "Herdr + Code" (`layouts/herdr-code.json`); in a layout of your own it adds a block of its own beside Herdr's tab row. The button now sits at the left end of the tab row.
 - An update retires the unchanged layout written by an earlier version of this package and places only the Code button; an edited one is kept and reported.
-- `uninstall` is the documented way to remove Herdr Code, with `remove` kept as its alias. It removes the button, the mod and its receipts, deletes the copy when it holds nothing else and shows main again, and says what it keeps on purpose. Repeating it is harmless.
+- `uninstall` is the documented way to remove Herdr Code, with `remove` kept as its alias. It removes the button, the mod, its receipts and the editor files Herdr writes into the mod folder, deletes the copy when it holds nothing else and shows main again, and says what it keeps on purpose. Repeating it is harmless.
 
 ## [0.2.2] - 2026-12-22
 

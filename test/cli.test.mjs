@@ -4,6 +4,7 @@ import {
   appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
   readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,17 +173,57 @@ test("refuse linked directories, linked files and conflicting locks", t => {
   assert.equal(text(join(elsewhere, "copy")), text(join(source, "code.js")));
 });
 
-test("Herdr support files alone count as absent across removal and reinstall", t => {
+test("uninstall deletes Herdr's editor files with the folder, also when left by an earlier uninstall", t => {
   const { dir, run } = profile(t);
-  run("install");
   const generated = ["gpui-kit.d.ts", "jsconfig.json"];
-  for (const name of generated) writeFileSync(join(dir, name), "preserve " + name);
-  run("remove");
+  run("install");
+  for (const name of generated) writeFileSync(join(dir, name), "written by Herdr " + name);
+  assert.match(run("uninstall"), /uninstalled[\s\S]*deleted the folder .*herdr-code with the editor files Herdr wrote there/);
+  assert.equal(existsSync(dir), false);
   assert.match(run("status"), /absent/);
-  assert.deepEqual(readdirSync(dir).sort(), generated);
+  // A folder an earlier version left behind with only these files goes on the next uninstall.
+  mkdirSync(dir, { recursive: true });
+  for (const name of generated) writeFileSync(join(dir, name), "left behind");
+  assert.match(run("status"), /absent/);
+  assert.match(run("uninstall"), /not installed, nothing to uninstall[\s\S]*deleted the folder/);
+  assert.equal(existsSync(dir), false);
+  assert.match(run("uninstall"), /not installed, nothing to uninstall/);
+  assert.doesNotMatch(run("uninstall"), /deleted the folder/);
+  // Anything else in the folder keeps it, and the uninstall says so.
+  run("install");
+  writeFileSync(join(dir, "jsconfig.json"), "{}");
+  writeFileSync(join(dir, "notes.txt"), "mine");
+  assert.match(run("uninstall"), /kept the folder .*herdr-code, because it holds other files: notes\.txt/);
+  assert.deepEqual(readdirSync(dir).sort(), ["jsconfig.json", "notes.txt"]);
+  // Reinstalling over Herdr's files works as before.
+  rmSync(join(dir, "notes.txt"));
   run("install");
   assert.match(run("status"), /installed/);
-  for (const name of generated) assert.equal(text(join(dir, name)), "preserve " + name);
+});
+
+test("uninstall deletes the editor files again when an open window writes them right after", t => {
+  const { temp, dir, run } = profile(t);
+  run("install");
+  writeFileSync(join(dir, "jsconfig.json"), "{}");
+  // Stands in for the window: once the folder is gone it writes both files back, once.
+  const writer = join(temp, "writer.mjs");
+  writeFileSync(writer, [
+    'import { existsSync, mkdirSync, writeFileSync } from "node:fs";',
+    'const dir = process.argv[2]; let seen = false;',
+    'const stop = Date.now() + 20000;',
+    'const timer = setInterval(() => {',
+    '  if (existsSync(dir + "/main.js")) seen = true;',
+    '  if (seen && !existsSync(dir)) { mkdirSync(dir, { recursive: true }); writeFileSync(dir + "/jsconfig.json", "{}"); writeFileSync(dir + "/gpui-kit.d.ts", ""); clearInterval(timer); }',
+    '  if (Date.now() > stop) clearInterval(timer);',
+    '}, 20);',
+  ].join("\n"));
+  const child = spawn(process.execPath, [writer, dir], { stdio: "ignore" });
+  t.after(() => child.kill());
+  const deadline = Date.now() + 500;
+  while (Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  assert.match(run("uninstall"), /deleted the folder/);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  assert.equal(existsSync(dir), false);
 });
 
 test("generated files do not mask partial installs, name collisions or foreign code", t => {
@@ -225,8 +266,8 @@ test("install and update upgrade a palette-only 0.1.0 install, then repeat harml
     assert.match(run("update"), /up to date/);
     assert.match(run("repair"), /nothing to repair/);
     assert.equal(text(join(dir, "jsconfig.json")), "{}");
-    assert.match(run("remove"), /uninstalled/);
-    assert.deepEqual(readdirSync(dir), ["jsconfig.json"]);
+    assert.match(run("remove"), /uninstalled[\s\S]*deleted the folder/);
+    assert.equal(existsSync(dir), false);
   }
 });
 
