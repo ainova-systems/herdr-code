@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-22
+
+- The Code button moved to the right end of the tab row, in the style of Files and Changes: right before them when they are shown, right before the window buttons when they are hidden. It follows Herdr's Files and Changes setting without changing it, and in a narrow row it steps aside before the active tab does.
+- The button is one marked line in a copy of the tab row installed in your profile, `mods/herdr-code-tabs`, made at install time. On Herdr's main layout the personal copy "Herdr + Code" uses it; in a layout of your own only the tab row node points to it; in a layout on another copy of the tab row only the marked line goes into that copy, and uninstall takes out exactly that line.
+- `status` says when the copy is older than Herdr's installed tab row; `update` refreshes it, keeping lines of others right before the Files line, or leaves it and says so when it holds other changes.
+- `update` and `uninstall` take away the button of 0.2.3 left of the tabs.
+
 ## [0.2.3] - 2026-12-22
 
 - The installer places and removes only its own button and keeps everything else in the window untouched. On Herdr's main layout it works in a personal copy, "Herdr + Code" (`layouts/herdr-code.json`); in a layout of your own it adds a block of its own beside Herdr's tab row. The button now sits at the left end of the tab row.

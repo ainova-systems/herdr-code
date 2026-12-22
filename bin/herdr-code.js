@@ -239,10 +239,13 @@ async function placeButton(home) {
 
 async function describeButton(home) {
   const { buttonStatus } = await import("../lib/herdr-code-button.js");
-  const { active, placed, shown } = buttonStatus(home);
-  if (shown) return "button shown";
-  if (placed.length) return "button placed in " + placed.map(n => "\"" + n + "\"").join(", ") + ", the window shows \"" + active + "\"";
-  return "button not placed";
+  const { active, placed, shown, stale, left } = buttonStatus(home);
+  let text = shown ? "button shown" : placed.length
+    ? "button placed in " + placed.map(n => "\"" + n + "\"").join(", ") + ", the window shows \"" + active + "\""
+    : "button not placed";
+  if (stale) text += "; its copy of the tab row is older than Herdr's installed tab row, run update";
+  if (left) text += "; the button of an earlier version is still left of the tabs, run update";
+  return text;
 }
 
 // Removal: take the button away while the mod is still there, so the window never names a
