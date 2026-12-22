@@ -230,9 +230,9 @@ const older = (a, b) => {
 
 // Places or removes the Code button through the shared layout helper, after the mod changed.
 // Resolves the helper's result; "manual" means it changed nothing and returned a step for the person.
-async function placeButton(home) {
+async function placeButton(home, exclude = []) {
   const { syncLayout } = await import("../lib/herdr-layout.js");
-  return syncLayout({ home, herdrApp: "herdr-app" });
+  return syncLayout({ home, herdrApp: "herdr-app", exclude });
 }
 
 async function buttonStatus(home) {
@@ -245,6 +245,28 @@ function describeButton(layout) {
   if (layout.modified?.length) return "button layout edited by hand (" + layout.modified.join(", ") + ")";
   if (!layout.extensions?.includes("code")) return "button not placed";
   return layout.shown ? "button shown" : "button placed, the window shows the layout \"" + layout.active + "\"";
+}
+
+// Removal: take the button away while the mod is still there, so the window never names a
+// missing mod, then remove the mod, then sync once more. A button that cannot be taken away
+// keeps the mod; a mod that cannot be removed gets its button back.
+async function removeAll(home, mods, dir, step, data, current, report, done) {
+  if (!directory(home)) return report(done);
+  const before = await placeButton(home, ["code"]);
+  if (before.state === "manual") throw Error("The button was not removed, so the mod was kept. " + before.manual);
+  if (step) {
+    let change;
+    try { change = deploy(home, mods, dir, "remove", step, data, current); }
+    catch (error) {
+      await placeButton(home).catch(() => {});
+      throw error;
+    }
+    change.commit();
+  }
+  const after = await placeButton(home);
+  report(done);
+  announce(before.state !== "unchanged" ? before : after);
+  if (after.state === "manual") announce(after);
 }
 
 async function main(action, ...extra) {
@@ -305,6 +327,8 @@ async function main(action, ...extra) {
   }
   if (step && action !== "remove") check(data, current);
 
+  if (action === "remove") return removeAll(home, mods, dir, step, data, current, report, done);
+
   // The mod step stays revertible until the button follows it. Without a profile there is no layout.
   const change = step ? deploy(home, mods, dir, action, step, data, current) : null;
   let layout;
@@ -315,13 +339,12 @@ async function main(action, ...extra) {
     if (change) change.rollback(failure);
     throw failure;
   }
-  // Removal must leave no button behind: if the layout stays, the mod stays too.
-  if (layout.state === "manual" && action === "remove") {
-    change?.rollback(Error("The button was not removed, so the mod was kept. " + layout.manual));
-    throw Error("The button was not removed. " + layout.manual);
-  }
   change?.commit();
   report(done);
+  announce(layout);
+}
+
+function announce(layout) {
   if (layout.state === "manual") {
     console.log("herdr-code: the Code button was not placed; the palette entry Open in VS Code works. Manual step:");
     console.log(layout.manual);

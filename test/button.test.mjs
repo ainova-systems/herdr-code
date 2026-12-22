@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -90,4 +91,11 @@ test("right click opens the mod with settings: true", () => {
 test("the mod reads exactly these props", () => {
   const main = readFileSync(new URL("../mods/herdr-code/main.js", import.meta.url), "utf8");
   assert.match(main, /const \{ overlay, settings, terminal \} = props\(\) \?\? \{\};/);
+});
+
+// Vendored byte for byte from ainova-systems/operator-autopilot herdr/layout/herdr-layout.js
+// at 8a149eaa3c1ded0aad3187425d9f3530840864fb. Replace it only with a reviewed release of that file.
+test("the shared layout helper is the reviewed version 2, unchanged", () => {
+  const bytes = readFileSync(new URL("../lib/herdr-layout.js", import.meta.url));
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "041e6f3909c99a0f392d8d956bbf716f4a4b90b4351c27f5192ece87a7da714c");
 });

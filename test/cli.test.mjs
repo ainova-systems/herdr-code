@@ -29,7 +29,7 @@ function profile(t) {
     import child from "node:child_process";
     import { syncBuiltinESMExports } from "node:module";
     import assert from "node:assert/strict";
-    import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
+    import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
     import { join } from "node:path";
     child.spawnSync = (command, args, { env }) => {
       const stage = join(env.HERDR_APP_HOME, "mods", "herdr-code");
@@ -44,11 +44,29 @@ function profile(t) {
       if (env.MODE === "edit") appendFileSync(join(env.LIVE, "main.js"), "edit");
       return { status: 0 };
     };
+    // The window as the layout helper sees it through herdr-app: closed unless WINDOW=open,
+    // in which case a layout switch lands in shared.json as the window would write it.
+    child.execFileSync = (command, args, options) => {
+      assert.equal(command, "herdr-app");
+      if (args[0] === "--version") return "herdr-app 0.1.21";
+      if (args[0] === "status") {
+        if (process.env.WINDOW === "open") return "{}";
+        throw Object.assign(new Error("exit 2"), { status: 2, stderr: "herdr-app: no Herdr window at x" });
+      }
+      if (args[0] === "do" && args[1] === "layout.switch" && process.env.WINDOW === "open") {
+        const path = join(options.env.HERDR_APP_HOME, "shared.json");
+        let shared = {};
+        try { shared = JSON.parse(readFileSync(path, "utf8")); } catch {}
+        writeFileSync(path, JSON.stringify({ ...shared, layout: args[3] }));
+        return "{}";
+      }
+      throw new Error("unexpected herdr-app " + args.join(" "));
+    };
     syncBuiltinESMExports();
   `);
-  function run(action, { fail = false, mode, bin = cli, layout } = {}) {
+  function run(action, { fail = false, mode, bin = cli, layout, window } = {}) {
     const env = { ...process.env, HERDR_APP_HOME: home, TMPDIR: temp, TEMP: temp, TMP: temp,
-      MODE: mode, LIVE: dir, LOG: temp, LAYOUT: layout };
+      MODE: mode, LIVE: dir, LOG: temp, LAYOUT: layout, WINDOW: window };
     return execute(temp, process.execPath, ["--import", pathToFileURL(hook).href, bin, action], env, fail ? 1 : 0);
   }
   return { temp, home, mods, dir, run };
@@ -269,9 +287,10 @@ function withHelper(temp, helper) {
 const standIn = String.raw`
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-export async function syncLayout({ home, herdrApp, dryRun }) {
-  const present = existsSync(join(home, "mods", "herdr-code", "main.js"));
-  appendFileSync(join(home, "..", "sync.log"), JSON.stringify({ herdrApp, dryRun, present }) + "\n");
+export async function syncLayout({ home, herdrApp, exclude, dryRun }) {
+  const present = existsSync(join(home, "mods", "herdr-code", "main.js")) && !exclude.includes("code");
+  const installed = existsSync(join(home, "mods", "herdr-code", "main.js"));
+  appendFileSync(join(home, "..", "sync.log"), JSON.stringify({ herdrApp, exclude, dryRun, present, installed }) + "\n");
   const mode = process.env.LAYOUT;
   if (mode === "throw") throw new Error("disk full");
   if (mode === "manual") return { state: "manual", message: "unsafe", extensions: [], manual: "Do exactly this by hand." };
@@ -289,7 +308,7 @@ test("the button follows every mod change and a failed placement rolls the mod b
   assert.match(run("install", { bin, layout: "throw", fail: true }), /could not be placed.*disk full/);
   assert.match(run("status", { bin }), /absent/);
   assert.equal(existsSync(lock), false);
-  assert.deepEqual(calls().at(-1), { herdrApp: "herdr-app", present: true });
+  assert.deepEqual(calls().at(-1), { herdrApp: "herdr-app", exclude: [], present: true, installed: true });
 
   const out = run("install", { bin, layout: "manual" });
   assert.match(out, /herdr-code: installed/);
@@ -300,10 +319,13 @@ test("the button follows every mod change and a failed placement rolls the mod b
   // Removal keeps the mod when its button stays.
   assert.match(run("remove", { bin, layout: "manual", fail: true }), /button was not removed[\s\S]*Do exactly this by hand\./);
   assert.match(run("status", { bin }), /installed/);
-  assert.equal(calls().at(-1).present, false);
+  assert.deepEqual(calls().at(-1), { herdrApp: "herdr-app", exclude: ["code"], present: false, installed: true });
   assert.match(run("remove", { bin, layout: "throw", fail: true }), /disk full/);
   assert.match(run("status", { bin }), /installed/);
+  const start = calls().length;
   assert.match(run("remove", { bin }), /removed[\s\S]*removed the button/);
+  // First without the button while the mod still exists, then once more without the mod.
+  assert.deepEqual(calls().slice(start).map(c => [c.exclude, c.installed]), [[["code"], true], [[], false]]);
   assert.equal(existsSync(join(dir, "main.js")), false);
   // A removal with the mod already gone still takes a leftover button away.
   assert.match(run("remove", { bin }), /absent[\s\S]*removed the button/);
@@ -351,7 +373,7 @@ test("with the shared helper the Code button goes before Files and leaves with t
   const { home, run } = profile(t);
   stockProfile(home);
   const stock = text(join(home, "layouts", "main.json"));
-  assert.match(run("install"), /placed the managed layout/);
+  assert.match(run("install"), /managed layout "Herdr \+ extensions" with code/);
   const layout = JSON.parse(text(join(home, "layouts", "herdr-extensions.json")));
   assert.equal(layout.children[0].content.mod, "herdr-extensions-tabs");
   const tabs = text(join(home, "mods", "herdr-extensions-tabs", "main.js"));
@@ -388,10 +410,10 @@ test("next to Operator, either can be installed and removed first", t => {
     run("install");
     if (order[0] === "code") { operator(true); run("install"); }
     assert.match(tabs(), /"open":"herdr-code"/);
-    assert.match(tabs(), /"panel":"operator-panel"|"id":"operator"/);
+    assert.match(tabs(), /"id":"operator-panel"/);
     run("remove");
     assert.doesNotMatch(tabs(), /herdr-code/);
-    assert.match(tabs(), /"id":"operator"/);
+    assert.match(tabs(), /"id":"operator-panel"/);
     assert.equal(JSON.parse(text(join(home, "shared.json"))).layout, "herdr-extensions");
     operator(false);
     run("remove");
@@ -422,4 +444,14 @@ test("a person's own layout is not replaced", t => {
   assert.match(out, /installed[\s\S]*Manual step:\nThe buttons were not placed/);
   assert.equal(existsSync(join(home, "layouts", "herdr-extensions.json")), false);
   assert.equal(JSON.parse(text(join(home, "shared.json"))).layout, "mine");
+});
+
+test("with the window open the layout switches through herdr-app, on install and on removal", t => {
+  const { home, run } = profile(t);
+  stockProfile(home);
+  assert.match(run("install", { window: "open" }), /managed layout "Herdr \+ extensions" with code/);
+  assert.equal(JSON.parse(text(join(home, "shared.json"))).layout, "herdr-extensions");
+  assert.match(run("status", { window: "open" }), /button shown/);
+  assert.match(run("remove", { window: "open" }), /removed the managed layout/);
+  assert.equal(JSON.parse(text(join(home, "shared.json"))).layout, "main");
 });
