@@ -76,7 +76,8 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/herdr-app.tar.gz" "https://releases.herdr.dev/app/$HERDR_APP_VERSION/herdr-app-windows-x86_64.tar.gz"
           echo "$HERDR_APP_WINDOWS_SHA256  $RUNNER_TEMP/herdr-app.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/herdr-app"
-          tar -xzf "$RUNNER_TEMP/herdr-app.tar.gz" -C "$RUNNER_TEMP/herdr-app"
+          # Relative paths: GNU tar reads "D:" in an absolute Windows path as a remote host.
+          (cd "$RUNNER_TEMP" && tar -xzf herdr-app.tar.gz -C herdr-app)
           cygpath -w "$(dirname "$(find "$RUNNER_TEMP/herdr-app" -type f -iname 'herdr-app.exe' | head -n 1)")" >> "$GITHUB_PATH"
 
       - name: Smoke with the real checker
