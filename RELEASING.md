@@ -10,13 +10,11 @@ Publishing authenticates through npm trusted publishing (GitHub Actions OIDC); n
 
 ## The first publication
 
-npm configures a trusted publisher only for a package that already exists on the registry, so the first version is published once by hand by an npm account that may publish in the `@ainova-systems` scope (npm 11.15 or later for `npm trust`):
+npm configures a trusted publisher only for a package that already exists on the registry, so the first version is published once by hand by an npm account that may publish in the `@ainova-systems` scope (npm 11.15 or later for `npm trust`). Publish the tarball packed from the `v0.2.0` tag (`npm pack` in a checkout of the tag), after checking its sha256:
 
 ```sh
-git clone https://github.com/ainova-systems/herdr-code && cd herdr-code
-git checkout v0.2.0
 npm login
-npm publish --access public
+npm publish ./ainova-systems-herdr-code-0.2.0.tgz --access public
 npm trust github @ainova-systems/herdr-code --repo ainova-systems/herdr-code --file release.yml --allow-publish
 ```
 

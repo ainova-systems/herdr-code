@@ -21,6 +21,8 @@ Left click **Code** to open the focused terminal's folder. In a remote space, ri
 
 Install the Remote - SSH extension in VS Code, add the machine as a `Host` in your SSH config and connect once from VS Code, as described in [Remote development using SSH](https://code.visualstudio.com/docs/remote/ssh). The alias you give Herdr Code is that `Host` name, for example `build-box`.
 
+![SSH host settings after a right click on Code](docs/ssh-host-settings.png)
+
 ## What you see
 
 - **Code button**, top right in the tab row, immediately left of Files and styled like it: 28 px high, 7 px corners, 9 px horizontal padding, a 14 px pen icon and the label "Code" in 12.5 px muted text, with the theme's hover color.

@@ -53,6 +53,8 @@ The terminal must have a known absolute folder. If the selection changes while V
 3. Connect once from VS Code so the host key is accepted and the VS Code server is installed.
 4. In Herdr, right click **Code** in a space on that machine and enter `build-box`.
 
+   ![SSH host settings for the machine build-box](docs/ssh-host-settings.png)
+
 The alias must start with a letter or digit and use at most 128 letters, digits, dots, underscores or hyphens. Herdr Code stores only the alias, in `code-hosts.json` in your Herdr profile, keyed by Herdr's machine name. Never put passwords, keys or commands there.
 
 ## Update, repair, remove

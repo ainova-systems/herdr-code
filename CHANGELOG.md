@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.2.0]
+## [0.2.0] - 2026-12-22
 
 - Published on npm as `@ainova-systems/herdr-code`: install with `npx --yes @ainova-systems/herdr-code@latest install`, no Git access needed.
 - A Code button before Files: left click opens the active terminal's folder in VS Code, right click in a remote space opens the SSH host settings. It lives in the managed layout "Herdr + extensions", composed by the shared helper `lib/herdr-layout.js` (version 2, also used by Operator + Tasks) from the locally installed main layout; a person's own layout is never replaced, and an unsafe placement prints the manual step instead.
