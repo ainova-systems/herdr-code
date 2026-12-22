@@ -52,6 +52,7 @@ function profile(t) {
       if (args[0] === "--version") return "herdr-app 0.1.21";
       if (args[0] === "status") {
         if (process.env.WINDOW === "open") return "{}";
+        if (process.env.WINDOW === "unknown") throw Object.assign(new Error("timed out"), { status: 1, stderr: "" });
         throw Object.assign(new Error("exit 2"), { status: 2, stderr: "herdr-app: no Herdr window at x" });
       }
       if (args[0] === "do" && args[1] === "layout.switch" && process.env.WINDOW === "open") {
@@ -821,6 +822,44 @@ test("an edited layout of an earlier version is kept and reported", t => {
   assert.ok(existsSync(join(home, "layouts", "herdr-extensions.json")));
   assert.ok(existsSync(join(home, ".herdr-extensions-layout.json")));
   assert.match(run("uninstall"), /kept the layout "herdr-extensions"/);
+});
+
+test("an uninstall that cannot switch the window away changes no file and keeps the mod", t => {
+  for (const extra of ["plain", "other copy"]) {
+    const { home, dir, run } = profile(t);
+    stockProfile(home);
+    run("install");
+    if (extra === "other copy") {
+      // A line in another copy of the tab row, recorded by an earlier install.
+      const { path } = otherCopy(home);
+      run("install");
+      writeFileSync(join(home, "shared.json"), JSON.stringify({ layout: "herdr-code" }));
+      assert.equal(ownLines(text(path)).length, 1);
+    }
+    const files = () => readdirSync(home, { recursive: true }).sort().map(n => { const p = join(home, n); return statSync(p).isFile() ? n + "=" + text(p) : n; });
+    const before = files();
+    assert.match(run("uninstall", { window: "unknown", fail: true }), /button was not removed, so the mod was kept[\s\S]*Nothing was changed/);
+    assert.deepEqual(files(), before);
+    assert.ok(existsSync(join(dir, "main.js")));
+    assert.match(run("uninstall"), /removed the Code button and the layout "Herdr \+ Code"/);
+    assert.equal(existsSync(join(home, ".herdr-code-layout.json")), false);
+  }
+});
+
+test("a row of the released version kept for another mod's block is reported once, not as a button", t => {
+  const { home, run } = profile(t);
+  stockProfile(home);
+  leftButton(home);
+  const copy = read(home, "herdr-code");
+  copy.children[1].children[0].children[1].children.push({ id: "desk-clock", type: "block", size: { px: 72 }, content: { mod: "desk-clock" } });
+  writeFileSync(join(home, "layouts", "herdr-code.json"), pretty(copy));
+  assert.match(run("install"), /left the row "herdr-code-top" in the layout "herdr-code", because it holds other content/);
+  assert.doesNotMatch(run("status"), /earlier version/);
+  assert.doesNotMatch(run("update"), /left the row/);
+  assert.ok(JSON.stringify(read(home, "herdr-code")).includes("desk-clock"));
+  assert.match(run("uninstall"), /kept the layout "Herdr \+ Code" with Herdr's own tab row, because it holds other content/);
+  assert.ok(JSON.stringify(read(home, "herdr-code")).includes("desk-clock"));
+  assert.equal(existsSync(rowDir(home)), false);
 });
 
 test("a leftover copy folder with only Herdr's editor files is cleaned by a later uninstall", t => {
