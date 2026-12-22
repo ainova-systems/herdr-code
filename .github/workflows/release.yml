@@ -1,0 +1,150 @@
+name: Release
+
+# Publishes @ainova-systems/herdr-code to npm.
+#
+# Publishing a GitHub Release is the only release action. The release tag is the version and
+# selects the channel:
+#   vX.Y.Z-rc.N -> npm dist-tag `next` (GitHub prerelease required)
+#   vX.Y.Z      -> npm `latest`
+# The tag's base X.Y.Z must match package.json, and its commit must be on main.
+# A pull request that changes this workflow or the package manifest runs the same checks without
+# publishing anything.
+#
+# Authenticates to npm through trusted publishing (GitHub Actions OIDC): no npm token is stored or
+# passed. It depends on the trusted publisher configured for the package on npmjs.com -
+# organisation ainova-systems, repository herdr-code, workflow file release.yml, no environment,
+# direct `npm publish` allowed. Renaming this file breaks publishing until that configuration
+# names the new file. npm configures a trusted publisher only for a package that already exists,
+# so the very first version is published by hand (see RELEASING.md); a version already on the
+# registry is skipped here, so its GitHub Release still runs every check.
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'package.json'
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Trusted publishing needs npm 11.5.1 or later and Node 22.14 or later.
+  NPM_VERSION: 11.21.1
+  HERDR_APP_VERSION: 0.1.21
+  HERDR_APP_SHA256: bcd5055b2309268cdd9e7fa4b6ddfa3e3abc5c6ffb133dcbe61cea44a4a51d35
+
+jobs:
+  npm:
+    name: npm ${{ github.event.release.tag_name || 'dry run' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name || github.sha }}
+          fetch-depth: 0
+
+      # No dependency cache: the job that can publish restores nothing another run wrote.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Installed before the pack test, so the npm that packs the package publishes it.
+      - name: Install npm
+        run: |
+          set -euo pipefail
+          npm install -g "npm@$NPM_VERSION"
+          npm --version
+
+      - name: Determine version
+        id: ver
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          PACKAGE="$(node -p "require('./package.json').version")"
+          if [ "$EVENT" != "release" ]; then
+            echo "version=$PACKAGE" >> "$GITHUB_OUTPUT"
+            echo "channel=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$RELEASE_TAG" =~ ^v([0-9]+[.][0-9]+[.][0-9]+)-rc[.]([1-9][0-9]*)$ ]]; then
+            BASE="${BASH_REMATCH[1]}"
+            VERSION="$BASE-rc.${BASH_REMATCH[2]}"
+            CHANNEL="next"
+            EXPECTED_PRERELEASE="true"
+          elif [[ "$RELEASE_TAG" =~ ^v([0-9]+[.][0-9]+[.][0-9]+)$ ]]; then
+            BASE="${BASH_REMATCH[1]}"
+            VERSION="$BASE"
+            CHANNEL="latest"
+            EXPECTED_PRERELEASE="false"
+          else
+            echo "release tag must be vX.Y.Z or vX.Y.Z-rc.N (got '$RELEASE_TAG')" >&2
+            exit 1
+          fi
+          [ "$BASE" = "$PACKAGE" ] || {
+            echo "release base $BASE does not match package.json $PACKAGE" >&2
+            exit 1
+          }
+          [ "$RELEASE_PRERELEASE" = "$EXPECTED_PRERELEASE" ] || {
+            echo "release prerelease=$RELEASE_PRERELEASE does not match tag '$RELEASE_TAG'" >&2
+            exit 1
+          }
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor HEAD FETCH_HEAD || {
+            echo "release tag '$RELEASE_TAG' is not on main" >&2
+            exit 1
+          }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+
+      - name: Tests
+        run: npm test
+
+      # The real checker validates the mod. Pinned release and digest from releases.herdr.dev.
+      - name: Install Herdr Desktop ${{ env.HERDR_APP_VERSION }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxcb1 libxkbcommon0 >/dev/null
+          curl -fsSL -o "$RUNNER_TEMP/herdr-app.tar.gz" "https://releases.herdr.dev/app/$HERDR_APP_VERSION/herdr-app-linux-x86_64.tar.gz"
+          echo "$HERDR_APP_SHA256  $RUNNER_TEMP/herdr-app.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/herdr-app"
+          tar -xzf "$RUNNER_TEMP/herdr-app.tar.gz" -C "$RUNNER_TEMP/herdr-app"
+          dirname "$(find "$RUNNER_TEMP/herdr-app" -type f -name herdr-app | head -n 1)" >> "$GITHUB_PATH"
+
+      - name: Set the release version
+        run: npm version --no-git-tag-version --allow-same-version "${{ steps.ver.outputs.version }}"
+
+      - name: Smoke with the real checker
+        run: npm run smoke
+
+      - name: Pack and run the packed CLI through npm exec
+        run: npm run smoke:pack
+
+      - name: Publish
+        if: github.event_name == 'release'
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CHANNEL: ${{ steps.ver.outputs.channel }}
+        run: |
+          set -euo pipefail
+          NAME="$(node -p "require('./package.json').name")"
+          if [ -n "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
+            echo "$NAME@$VERSION is already on the registry; nothing to publish."
+            exit 0
+          fi
+          npm publish --provenance --access public --tag "$CHANNEL"
