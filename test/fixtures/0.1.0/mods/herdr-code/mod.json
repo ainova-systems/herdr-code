@@ -1,0 +1,16 @@
+{
+  "place": "none",
+  "overlay": {
+    "width": 390
+  },
+  "palette": [
+    {
+      "title": "Open in VS Code",
+      "command": "mod.open",
+      "args": {
+        "name": "herdr-code"
+      },
+      "words": "editor remote SSH"
+    }
+  ]
+}

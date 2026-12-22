@@ -75,6 +75,11 @@ export default class OpenCode extends View {
     const machine = space?.machine;
     const configure = () => { this.settings = new CodeSettings({ overlay, codeHost: machine }, cx); };
     if (settings && machine) return configure();
+    if (settings) {
+      // A right click in a local space: there is no SSH host to choose.
+      notify({ title: "Open in VS Code", body: "Local folders open directly. SSH hosts are set in remote spaces.", level: "info" });
+      return closeOverlay(overlay);
+    }
     const row = selection(space, panes(), terminal);
     cx.spawn(async task => {
       try {

@@ -1,0 +1,52 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HERDR_APP_VERSION: 0.1.21
+  HERDR_APP_SHA256: bcd5055b2309268cdd9e7fa4b6ddfa3e3abc5c6ffb133dcbe61cea44a4a51d35
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['20', '22', '24']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Tests
+        run: npm test
+
+      # The real checker validates the mod. Pinned release and digest from releases.herdr.dev.
+      - name: Install Herdr Desktop ${{ env.HERDR_APP_VERSION }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxcb1 libxkbcommon0 >/dev/null
+          curl -fsSL -o "$RUNNER_TEMP/herdr-app.tar.gz" "https://releases.herdr.dev/app/$HERDR_APP_VERSION/herdr-app-linux-x86_64.tar.gz"
+          echo "$HERDR_APP_SHA256  $RUNNER_TEMP/herdr-app.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/herdr-app"
+          tar -xzf "$RUNNER_TEMP/herdr-app.tar.gz" -C "$RUNNER_TEMP/herdr-app"
+          dirname "$(find "$RUNNER_TEMP/herdr-app" -type f -name herdr-app | head -n 1)" >> "$GITHUB_PATH"
+
+      - name: Smoke with the real checker
+        run: |
+          herdr-app --version
+          npm run smoke
+
+      - name: Pack and run the packed CLI through npm exec
+        run: npm run smoke:pack

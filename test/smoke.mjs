@@ -32,7 +32,7 @@ try {
       [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", temp], env, 0, root);
     const [archive] = JSON.parse(result);
     assert.deepEqual(archive.files.map(file => file.path).sort(), [
-      "README.md", "RECIPE.md", "bin/herdr-code.js", "package.json",
+      "LICENSE", "README.md", "RECIPE.md", "bin/herdr-code.js", "package.json",
       ...runtime.map(name => "mods/herdr-code/" + name),
     ].sort());
     // npm exec is the npx entry point. Use the actual archive and an empty offline cache.

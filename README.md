@@ -1,71 +1,86 @@
-# Herdr Code
+# Open in VS Code - Local & Remote SSH
 
-Open the focused Herdr Desktop terminal's current folder in a new VS Code window. For remote spaces, VS Code uses Remote - SSH and a host you choose on your workstation. The standalone `herdr-code` mod adds **Open in VS Code** to the command palette. It needs no other mods, layout changes or key bindings.
+A **Code** button before **Files** in [Herdr Desktop](https://herdr.dev). Left click opens the active terminal's folder in a new VS Code window. In a space on a remote machine, the folder opens over [Remote - SSH](https://code.visualstudio.com/docs/remote/ssh); right click there sets which SSH host VS Code uses for that machine. The same action is in the command palette as **Open in VS Code**.
+
+![Open in VS Code](preview.png)
 
 ## Requirements
 
-- [Herdr Desktop](https://github.com/herdrdev/herdr-app/tree/v0.1.21) with `herdr-app` on your local PATH. The CLI and mod check have been tested with 0.1.21 on Linux x86-64.
-- Node.js 20+ and npm with npx for the installer. Git is needed for GitHub package references. The mod itself runs inside Herdr.
-- [VS Code CLI](https://code.visualstudio.com/docs/configure/command-line) visible to the desktop process as `code` or `code.cmd` on Windows. Check `code --version` locally.
-- For a remote folder, configure and test [Remote - SSH](https://code.visualstudio.com/docs/remote/ssh) in VS Code first. You need access to the remote folder and permission for VS Code to run its remote components.
+- Herdr Desktop 0.1.21 with `herdr-app` on your PATH. Tested on Linux x86-64.
+- Node.js 20 or newer with npm and npx, on the computer that runs Herdr Desktop.
+- The [VS Code command line](https://code.visualstudio.com/docs/configure/command-line) as `code` (`code.cmd` on Windows), visible to Herdr Desktop. Check with `code --version`.
+- For remote machines: the [Remote - SSH](https://code.visualstudio.com/docs/remote/ssh) extension, with the machine in your SSH config and a connection that already works from VS Code.
 
-## Install from GitHub
+## Install
 
-Run on the workstation where Herdr Desktop and VS Code run. Review the code first. Herdr runs mods with your user permissions. The package is named `@ainova-systems/herdr-code` and provides the `herdr-code` executable. It is currently distributed from GitHub only.
-
-```sh
-npx --yes --package=github:ainova-systems/herdr-code#main herdr-code install
-npx --yes --package=github:ainova-systems/herdr-code#main herdr-code status
-```
-
-For reproducible installs, replace `main` after the hash with a reviewed full commit SHA. You can also run `node bin/herdr-code.js install` from a reviewed checkout. No dependency installation is needed.
-
-The complete runtime lives in [mods/herdr-code](mods/herdr-code). The CLI targets `$HERDR_APP_HOME/mods/herdr-code`, defaulting to `~/.config/herdr-app/mods/herdr-code`. Set the same app home as your desktop. Install and update run `herdr-app check` in a temporary profile before changing the target. Restart Herdr if the new palette entry has not appeared.
-
-## Open a folder
-
-1. Focus a terminal with a known absolute working directory.
-2. Open the palette with Ctrl+Shift+P or Cmd+Shift+P and choose **Open in VS Code**.
-3. On the first use in a remote space, enter the matching SSH Host alias from your local configuration, save and run the command again. The alias must start with an ASCII letter or digit and use at most 128 letters, digits, dots, underscores or hyphens.
-
-Herdr Code rechecks the terminal selection and machine readiness before launching. If the selection changed, focus the desired terminal and retry. Remote folders must use an absolute POSIX path. Windows local folders need a drive letter. UNC paths, control characters and Windows shell metacharacters are rejected.
-
-## Update or remove
+Run as the person who uses Herdr Desktop, from any folder:
 
 ```sh
-npx --yes --package=github:ainova-systems/herdr-code#main herdr-code update
-npx --yes --package=github:ainova-systems/herdr-code#main herdr-code remove
+npx --yes @ainova-systems/herdr-code@latest install
+npx --yes @ainova-systems/herdr-code@latest status
 ```
 
-| Command | Behavior |
+The package comes from the public npm registry; no Git access is needed. Herdr runs mods with your permissions, so read the files first if you like: [mods/herdr-code](mods/herdr-code) and [bin/herdr-code.js](bin/herdr-code.js).
+
+The installer uses `HERDR_APP_HOME` when it is set, otherwise `~/.config/herdr-app`. Use the same profile as your Herdr Desktop. Each change is checked with `herdr-app check` in a temporary profile first. If the Code button or the palette entry has not appeared, restart Herdr Desktop.
+
+## Use
+
+- **Left click Code**, or choose **Open in VS Code** in the palette (Ctrl+Shift+P, Cmd+Shift+P on macOS): the active terminal's folder opens in a new VS Code window.
+- **Right click Code** in a space on a remote machine: enter the Host alias from your SSH config for that machine and save. Left click then opens the remote folder over Remote - SSH. Clear the alias and save to disconnect.
+- The first left click in a remote space without an alias opens the same settings.
+
+The terminal must have a known absolute folder. If the selection changes while VS Code starts, nothing opens; focus the terminal and try again.
+
+## SSH setup
+
+1. In VS Code, install **Remote - SSH** and follow [Connect to a remote host](https://code.visualstudio.com/docs/remote/ssh#_connect-to-a-remote-host).
+2. Add the machine to your SSH config, for example:
+
+   ```
+   Host build-box
+       HostName build-box.example.com
+       User dev
+   ```
+
+   See [Remember hosts and advanced settings](https://code.visualstudio.com/docs/remote/ssh#_remember-hosts-and-advanced-settings).
+3. Connect once from VS Code so the host key is accepted and the VS Code server is installed.
+4. In Herdr, right click **Code** in a space on that machine and enter `build-box`.
+
+The alias must start with a letter or digit and use at most 128 letters, digits, dots, underscores or hyphens. Herdr Code stores only the alias, in `code-hosts.json` in your Herdr profile, keyed by Herdr's machine name. Never put passwords, keys or commands there.
+
+## Update, repair, remove
+
+```sh
+npx --yes @ainova-systems/herdr-code@latest update
+npx --yes @ainova-systems/herdr-code@latest repair
+npx --yes @ainova-systems/herdr-code@latest remove
+```
+
+| Command | What it does |
 | --- | --- |
-| `install` | Installs three runtime files. A manual copy can be adopted if all three match byte for byte. Adoption adds only the ownership receipt. |
-| `status` | Reads local state without running the checker. Reports `absent`, `adoptable`, `installed` or `different` relative to the invoked package. Conflicts return a nonzero exit code. |
-| `update` | Applies the invoked package to an intact managed copy. Choose the revision you want to run. |
-| `remove` | Removes only verified managed files and their receipt. Keeps your mapping and Herdr's editor support files. |
+| `install` | Installs the mod, or upgrades an older install (including the palette-only 0.1.0). Running it again changes nothing. It never downgrades. |
+| `status` | Reports `absent`, `adoptable`, `installed` or `different` without changing anything. A conflict exits nonzero and says what to do. |
+| `update` | Switches an intact install to the version you run, newer or older. For a rollback, run `npx @ainova-systems/herdr-code@<version> update`. |
+| `repair` | Restores managed files that are missing or still hold bytes of a published release, and adopts an unowned 0.1.0 copy. It refuses when a file holds your own edits. |
+| `remove` | Removes only verified managed files and the receipt. Keeps `code-hosts.json` and Herdr's `jsconfig.json` and `gpui-kit.d.ts`. |
 
-The local `.herdr-code.json` receipt records the package version and a SHA-256 digest. Missing or edited managed files, foreign JavaScript, conflicting paths and invalid receipts block replacement and removal. Back up your work before resolving conflicts. Restore the original copy or move the directory aside yourself. A directory containing only Herdr's `gpui-kit.d.ts` and/or `jsconfig.json` is reusable.
+The receipt `.herdr-code.json` in the mod folder records the version and a SHA-256 digest of the managed files. Edited files, foreign JavaScript, linked files or a damaged receipt stop every change: back up your edits, restore the original files or move the folder aside, then run the command again. A failed step rolls back what it wrote. Changes are serialized with a temporary `.herdr-code.lock` folder in the profile; if a run was interrupted, look there for the saved originals before you remove it.
 
-Avoid concurrent edits during installation. Changes are serialized with a temporary `.herdr-code.lock` directory in the app home. If interrupted, inspect that directory for saved originals before recovering. The receipt protects against accidental changes. Anyone able to rewrite both the mod and its receipt can replace them.
+## Ask your agent
 
-## Access and integration
+> Install the Herdr Desktop extension "Open in VS Code - Local & Remote SSH" from the npm package @ainova-systems/herdr-code. Read https://github.com/ainova-systems/herdr-code first. On the computer that runs Herdr Desktop, run `npx --yes @ainova-systems/herdr-code@latest install` and then `npx --yes @ainova-systems/herdr-code@latest status`; both must succeed. Restart Herdr Desktop if needed and check that a Code button is visible directly before Files at the top right of the window and that the command palette has "Open in VS Code". Do not edit Herdr's own layouts or mods. If the installer prints a manual step instead of placing the button, show it to me and stop.
 
-- The CLI reads and writes the local mod and its receipt. It leaves Herdr settings, layouts, keys and SSH configuration alone.
-- The mod reads the active space, panes, machine state and platform. It runs the local VS Code CLI with the selected path as a separate argument. The remote terminal supplies the folder. Only the local mapping chooses the SSH destination. Open folders you trust.
-- The mapping is a JSON object in `code-hosts.json` under the app home, keyed by Herdr machine name. It stores plain SSH Host aliases. Keep it private. Never enter credentials, commands or connection strings. Saving checks for concurrent edits. To disconnect a shortcut, clear its value in the settings overlay and save. You can also remove the corresponding key locally with the overlay closed.
-- The mod makes no direct network requests. VS Code handles SSH. The help link opens Microsoft's documentation in your browser only when clicked.
+## What it touches
 
-The palette works on its own. Another mod can optionally call the following from a user action with `openOverlay` imported from `herdr`.
+- The mod reads the active space, its panes, the machines and the platform, and runs the local VS Code CLI with the folder as one separate argument. For remote spaces, the remote terminal supplies only the folder; the SSH host comes only from your local `code-hosts.json`.
+- It makes no network requests itself. VS Code makes the SSH connection. The help link opens Microsoft's documentation only when you click it.
+- The installer writes only its own files in your Herdr profile. It leaves Herdr's own layouts and mods, your SSH config, key bindings and `settings.json` alone.
 
-```js
-openOverlay({ mod: "herdr-code", props: { settings: true } }) // Configure the active remote machine.
-openOverlay({ mod: "herdr-code", props: { terminal } }) // Pass a Herdr terminal ID.
-```
+## Development
 
-A terminal ID is a selection hint. It cannot supply a path or override a conflicting focused pane. Use the settings form only in a remote space.
+`npm test` runs the unit tests. With `herdr-app` on PATH, `npm run smoke` installs into a temporary profile and runs the real checker, and `npm run smoke:pack` does the same with the packed package through `npm exec`. See [RELEASING.md](RELEASING.md) for releases and [RECIPE.md](RECIPE.md) for the build brief.
 
-## Verification
+## License
 
-`npm test` exercises the helpers, simulated desktop interactions and installer safeguards. With `herdr-app` on PATH, `npm run smoke` uses a temporary default profile and `npm run smoke:pack` exercises the packed CLI via offline npm exec in a separate custom profile. Both run the real checker on an installed copy, remove it and reinstall with generated files present. Neither opens VS Code or makes an SSH connection.
-
-See [RECIPE.md](RECIPE.md) for the UI, behavior and rebuild checklist.
+[MIT](LICENSE)

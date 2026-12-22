@@ -141,6 +141,16 @@ test("a missing profile or explicit settings request opens the editor without la
   }
 });
 
+test("a settings request in a local space explains itself and starts nothing", async () => {
+  const app = desktop({ machine: null });
+  app.props.settings = true;
+  await app.open();
+  assert.equal(app.view.settings, undefined);
+  assert.deepEqual(app.events("exec"), []);
+  assert.deepEqual(app.events("read"), []);
+  assert.deepEqual(app.history(), ["props", "spaces", "info", "close"]);
+});
+
 test("malformed profiles, unsafe folders and failed launches warn and close", async () => {
   const cases = [desktop({ raw: "{" }), desktop(), desktop(), desktop()];
   cases[1].panes[0].cwd = "--help";

@@ -4,6 +4,7 @@ import {
   appendFileSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync,
   readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,6 +16,7 @@ const source = join(root, "mods", "herdr-code");
 const receipt = ".herdr-code.json";
 const cli = join(root, "bin", "herdr-code.js");
 const text = path => readFileSync(path, "utf8");
+const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 function profile(t) {
   const temp = mkdtempSync(join(tmpdir(), "herdr test "));
@@ -96,7 +98,7 @@ test("edited files, missing files and damaged receipts block all replacements an
     writeFileSync(path, before);
   }
   renameSync(join(dir, "main.js"), join(dir, "saved"));
-  assert.match(run("remove", { fail: true }), /Missing/);
+  assert.match(run("remove", { fail: true }), /Damaged install. Run herdr-code repair/);
   assert.equal(text(join(dir, "saved")), text(join(source, "main.js")));
 });
 
@@ -179,4 +181,72 @@ test("generated files do not mask partial installs, name collisions or foreign c
   for (const action of ["install", "update", "remove"])
     assert.match(run(action, { fail: true }), /Foreign/);
   assert.equal(text(join(dir, "other.js")), "preserve");
+});
+
+const old = join(root, "test", "fixtures", "0.1.0");
+const oldCli = join(old, "bin", "herdr-code.js");
+const digest = path => createHash("sha256").update(readFileSync(path)).digest("hex");
+
+test("the shipped digests match the 0.1.0 release files", async () => {
+  const { shipped } = await import(pathToFileURL(cli).href);
+  for (const name of files) assert.equal(shipped["0.1.0"][name], digest(join(old, "mods", "herdr-code", name)));
+});
+
+test("install and update upgrade a palette-only 0.1.0 install, then repeat harmlessly", t => {
+  for (const action of ["install", "update"]) {
+    const { dir, run } = profile(t);
+    assert.match(run("install", { bin: oldCli }), /installed/);
+    assert.match(run("status"), /different \(0\.1\.0 installed/);
+    writeFileSync(join(dir, "jsconfig.json"), "{}");
+    assert.match(run(action), /updated to/);
+    for (const name of files) assert.equal(text(join(dir, name)), text(join(source, name)));
+    assert.equal(JSON.parse(text(join(dir, receipt))).version, version);
+    assert.match(run("install"), /installed/);
+    assert.match(run("update"), /up to date/);
+    assert.match(run("repair"), /nothing to repair/);
+    assert.equal(text(join(dir, "jsconfig.json")), "{}");
+    assert.match(run("remove"), /removed/);
+    assert.deepEqual(readdirSync(dir), ["jsconfig.json"]);
+  }
+});
+
+test("repair restores missing or shipped files and keeps a person's edits", t => {
+  const { dir, home, run } = profile(t);
+  run("install", { bin: oldCli });
+  rmSync(join(dir, "main.js"));
+  assert.match(run("status", { fail: true }), /run herdr-code repair/i);
+  for (const action of ["install", "update", "remove"]) assert.match(run(action, { fail: true }), /repair/);
+  assert.match(run("repair", { mode: "fail", fail: true }), /rejected/);
+  assert.deepEqual(readdirSync(dir).sort(), [receipt, "code.js", "mod.json"]);
+  assert.match(run("repair"), /repaired/);
+  assert.match(run("status"), /installed/);
+  appendFileSync(join(dir, "code.js"), "// mine\n");
+  assert.match(run("repair", { fail: true }), /Modified/);
+  assert.match(text(join(dir, "code.js")), /\/\/ mine/);
+  assert.equal(existsSync(join(home, ".herdr-code.lock")), false);
+});
+
+test("repair adopts a receiptless 0.1.0 copy but never foreign code", t => {
+  const { dir, run } = profile(t);
+  mkdirSync(dir, { recursive: true });
+  for (const name of files) copyFileSync(join(old, "mods", "herdr-code", name), join(dir, name));
+  assert.match(run("install", { fail: true }), /older copy. Run herdr-code repair/);
+  writeFileSync(join(dir, "extra.js"), "keep");
+  assert.match(run("repair", { fail: true }), /Foreign/);
+  rmSync(join(dir, "extra.js"));
+  assert.match(run("repair"), /repaired/);
+  assert.match(run("status"), /installed/);
+});
+
+test("install never downgrades a newer install", t => {
+  const { temp, run } = profile(t);
+  const newer = join(temp, "newer");
+  mkdirSync(join(newer, "bin"), { recursive: true });
+  mkdirSync(join(newer, "mods", "herdr-code"), { recursive: true });
+  copyFileSync(cli, join(newer, "bin", "herdr-code.js"));
+  for (const name of files) copyFileSync(join(source, name), join(newer, "mods", "herdr-code", name));
+  writeFileSync(join(newer, "package.json"), JSON.stringify({ ...JSON.parse(text(join(root, "package.json"))), version: "99.0.0" }));
+  run("install", { bin: join(newer, "bin", "herdr-code.js") });
+  assert.match(run("install", { fail: true }), /99\.0\.0 is installed. Run update/);
+  assert.match(run("update"), /updated to/);
 });
