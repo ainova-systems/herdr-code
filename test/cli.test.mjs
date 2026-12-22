@@ -632,3 +632,61 @@ test("an edited layout of an earlier version is kept and reported", t => {
   assert.ok(existsSync(join(home, ".herdr-extensions-layout.json")));
   assert.match(run("uninstall"), /kept the layout "herdr-extensions"/);
 });
+
+test("after a kept uninstall, install puts the button back into the own row and a repeat uninstall changes nothing", t => {
+  const { home, run } = profile(t);
+  stockProfile(home);
+  run("install");
+  const path = join(home, "layouts", "herdr-code.json");
+  // Another mod's block inside the button row, with a number written in its own way.
+  const placed = text(path).replace('"id": "herdr-code-rest"', '"id": "herdr-code-rest"');
+  const tree = JSON.parse(placed);
+  tree.children[1].children[0].children.push(structuredClone(otherBlock));
+  writeFileSync(path, pretty(tree));
+  assert.match(run("uninstall"), /because it holds other content/);
+  const kept = text(path).replace('"tz": "UTC"', '"tz": "UTC", "scale": 1.50');
+  writeFileSync(path, kept);
+  // A repeated uninstall leaves the kept copy exactly as it is.
+  const again = run("uninstall");
+  assert.doesNotMatch(again, /removed the Code button/);
+  assert.match(again, /not installed, nothing to uninstall/);
+  assert.equal(text(path), kept);
+  // Install takes the own row back instead of refusing it.
+  assert.match(run("install"), /added the Code button to the layout "herdr-code"/);
+  const ids = nodeIds(read(home, "herdr-code"));
+  assert.ok(ids.includes("herdr-code-button") && ids.includes("desk-clock"));
+  assert.match(run("status"), /button shown/);
+  assert.match(run("uninstall"), /because it holds other content/);
+  assert.ok(text(path).includes('"desk-clock"'));
+});
+
+test("a layout name with spaces is placed and removed", t => {
+  const { home, run } = profile(t);
+  stockProfile(home);
+  const path = join(home, "layouts", "My Layout.json");
+  const original = pretty(stockMain());
+  writeFileSync(path, original);
+  writeFileSync(join(home, "shared.json"), JSON.stringify({ layout: "My Layout" }));
+  assert.match(run("install"), /added the Code button to the layout "My Layout"/);
+  assert.match(run("uninstall"), /removed the Code button/);
+  assert.equal(text(path), original);
+  assert.equal(existsSync(join(home, ".herdr-code-layout.json")), false);
+});
+
+test("a failed write puts every file back and rolls the mod back", t => {
+  for (const blocked of [".herdr-code-layout.json.herdr-code-tmp", "layouts/herdr-code.json.herdr-code-tmp"]) {
+    const { home, dir, run } = profile(t);
+    stockProfile(home);
+    writeFileSync(join(home, "shared.json"), JSON.stringify({ layout: "main" }));
+    const before = text(join(home, "settings.json"));
+    mkdirSync(join(home, blocked), { recursive: true });
+    assert.match(run("install", { fail: true }), /could not be placed/);
+    assert.equal(existsSync(join(home, "layouts", "herdr-code.json")), false, blocked);
+    assert.equal(existsSync(join(home, ".herdr-code-layout.json")), false, blocked);
+    assert.equal(shown(home), "main");
+    assert.equal(text(join(home, "settings.json")), before);
+    assert.equal(existsSync(join(dir, "main.js")), false);
+    rmSync(join(home, blocked), { recursive: true });
+    assert.match(run("install"), /showed the layout "Herdr \+ Code"/);
+  }
+});
