@@ -32,7 +32,7 @@ try {
       [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", temp], env, 0, root);
     const [archive] = JSON.parse(result);
     assert.deepEqual(archive.files.map(file => file.path).sort(), [
-      "LICENSE", "README.md", "RECIPE.md", "bin/herdr-code.js", "lib/herdr-layout.js", "package.json",
+      "LICENSE", "README.md", "RECIPE.md", "bin/herdr-code.js", "lib/herdr-code-button.js", "package.json",
       ...runtime.map(name => "mods/herdr-code/" + name),
     ].sort());
     // npm exec is the npx entry point. Use the actual archive and an empty offline cache.
@@ -52,7 +52,9 @@ try {
   run(temp, "herdr-app", ["check", dir], env);
   const generated = ["gpui-kit.d.ts", "jsconfig.json"].filter(name => existsSync(join(dir, name)));
   const originals = generated.map(name => readFileSync(join(dir, name)));
-  assert.match(cli("remove"), /herdr-code: removed/);
+  assert.match(cli("uninstall"), /herdr-code: uninstalled/);
+  assert.match(cli("uninstall"), /not installed, nothing to uninstall/);
+  assert.match(cli("remove"), /not installed, nothing to uninstall/);
   assert.match(cli("status"), /herdr-code: absent/);
   assert.deepEqual(existsSync(dir) ? readdirSync(dir).sort() : [], generated);
   assert.match(cli("install"), /herdr-code: installed/);
