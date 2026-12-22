@@ -24,12 +24,8 @@ npm accepts a trusted publisher only for a package that already exists. The owne
    }
    ```
 
-2. Publish it from your own login: `npm login`, then `npm publish --access public --tag stage`. On the first publication npm also points `latest` at it; the first real release moves `latest`.
-3. Add the trusted publisher on npmjs.com (package, Settings, Trusted publishing, GitHub Actions, with the values above), or with npm 11.15 or later:
-
-   ```sh
-   npm trust github @ainova-systems/herdr-code --repo ainova-systems/herdr-code --file release.yml --allow-publish
-   ```
+2. Publish it once from your own login (`npm login`). The registry then holds `0.0.0-stage` as its only version, with `latest` pointing at it; the first real release moves `latest`.
+3. Add the trusted publisher on the npmjs.com settings page of the package (Settings, Trusted publishing, GitHub Actions): organisation `ainova-systems`, repository `herdr-code`, workflow file `release.yml`, no environment, with npm publish, npm stage publish and npm dist-tag allowed.
 
 4. Publish the GitHub Release `v0.2.2` within two days: a new trusted publisher configuration expires unless it completes a publish within two days. If it expired, add it again before the release.
 5. After the release: check that `npm view @ainova-systems/herdr-code dist-tags` shows `latest: 0.2.2`, mark the placeholder with `npm deprecate @ainova-systems/herdr-code@0.0.0-stage "Placeholder, not usable. Install the latest version."`, and set Settings, Publishing access, "Require two-factor authentication and disallow tokens".
