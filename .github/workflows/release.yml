@@ -10,13 +10,14 @@ name: Release
 # A pull request that changes this workflow or the package manifest runs the same checks without
 # publishing anything.
 #
-# Authenticates to npm through trusted publishing (GitHub Actions OIDC): no npm token is stored or
-# passed. It depends on the trusted publisher configured for the package on npmjs.com -
-# organisation ainova-systems, repository herdr-code, workflow file release.yml, no environment,
-# direct `npm publish` allowed. Renaming this file breaks publishing until that configuration
-# names the new file. npm configures a trusted publisher only for a package that already exists,
-# so the very first version is published by hand (see RELEASING.md); a version already on the
-# registry is skipped here, so its GitHub Release still runs every check.
+# The first publication authenticates with a granular npm token in the repository secret NPM_TOKEN,
+# passed to the Publish step only: npm configures a trusted publisher only for a package that
+# already exists. Once the package is on npm, it moves to trusted publishing (GitHub Actions OIDC)
+# as RELEASING.md describes - trusted publisher for organisation ainova-systems, repository
+# herdr-code, workflow file release.yml, no environment, direct `npm publish` allowed - and the
+# token block below goes away. Renaming this file breaks trusted publishing until that
+# configuration names the new file. A version already on the registry is skipped, so its GitHub
+# Release still runs every check.
 
 on:
   release:
@@ -34,7 +35,7 @@ permissions:
   contents: read
 
 env:
-  # Trusted publishing needs npm 11.5.1 or later and Node 22.14 or later.
+  # Trusted publishing needs npm 11.5.1 or later and Node 22.14 or later; provenance needs id-token.
   NPM_VERSION: 11.21.1
   HERDR_APP_VERSION: 0.1.21
   HERDR_APP_SHA256: bcd5055b2309268cdd9e7fa4b6ddfa3e3abc5c6ffb133dcbe61cea44a4a51d35
@@ -140,6 +141,9 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
           CHANNEL: ${{ steps.ver.outputs.channel }}
+          # First publication only; remove with the token block below after the move to trusted
+          # publishing (RELEASING.md).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           NAME="$(node -p "require('./package.json').name")"
@@ -147,4 +151,13 @@ jobs:
             echo "$NAME@$VERSION is already on the registry; nothing to publish."
             exit 0
           fi
-          npm publish --provenance --access public --tag "$CHANNEL"
+          # Token block: the first publication needs the repository secret NPM_TOKEN.
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::The repository secret NPM_TOKEN is not set. Add a granular npm token with read and write access to $NAME as NPM_TOKEN, then re-run this job."
+            exit 1
+          fi
+          # End of token block.
+          if ! npm publish --provenance --access public --tag "$CHANNEL"; then
+            echo "::error::npm did not accept the publication of $NAME@$VERSION. Check that NPM_TOKEN is a valid, unexpired granular token with read and write access to $NAME (or the @ainova-systems scope) that may publish without an interactive 2FA prompt, or that the trusted publisher matches this repository and release.yml."
+            exit 1
+          fi
