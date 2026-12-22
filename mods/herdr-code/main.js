@@ -1,6 +1,6 @@
-import { div, View } from "gpui-kit";
+import { div, svg, View } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, home, machines, notify, checking, props, theme, panes,
+import { appHome, closeOverlay, exec, home, machines, notify, checking, openOverlay, props, run, theme, panes,
   readTextFile, spaces, window, writeTextFile } from "herdr";
 import { codeCommand, codeTarget, selection, editProfile, profiles } from "./code.js";
 
@@ -65,6 +65,26 @@ export class CodeSettings {
   }
 }
 
+// The Code button, shown when the layout places this mod as a block with props { part: "button" }.
+// Left click opens VS Code for the focused terminal; right click opens the SSH host settings.
+export function codeButton(t) {
+  const stop = (_e, cx) => cx.stop_propagation();
+  return h_flex().size_full().items_end().pl(10)
+    .child(h_flex().h(35).items_center()
+      .child(h_flex().id("herdr-code-button").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
+        .accessibility_label("Open in VS Code").tooltip("Open in VS Code (right click: SSH host)")
+        .text_size(12.5).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .on_mouse_down("left", stop)
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: "herdr-code", kind: "dialog", width: 390, props: { settings: true } });
+        })
+        .on_click(() => run("mod.open", { name: "herdr-code" }))
+        .child(svg("mods/workspace-chrome/square-pen.svg").size(14))
+        .child("Code"))
+      .child(div().ml(10).w(1).h(16).bg(t.border)));
+}
+
 export default class OpenCode extends View {
   init(_props, cx) {
     if (checking()) return;
@@ -107,6 +127,7 @@ export default class OpenCode extends View {
   }
 
   render() {
+    if (props()?.part === "button") return codeButton(theme());
     return this.settings ? this.settings.render(theme()) : div().p(16).child("Opening VS Code…");
   }
 }

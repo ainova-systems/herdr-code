@@ -14,8 +14,10 @@ const source = fileURLToPath(new URL("../mods/herdr-code/", import.meta.url));
 const files = ["code.js", "main.js", "mod.json"];
 const receipt = ".herdr-code.json";
 const generated = ["gpui-kit.d.ts", "jsconfig.json"];
-const actions = ["install", "status", "update", "repair", "remove"];
-const usage = "Usage: herdr-code <install|status|update|repair|remove>";
+const actions = ["install", "status", "update", "repair", "uninstall"];
+// "remove" is the earlier name of uninstall and keeps working.
+const aliases = { remove: "uninstall" };
+const usage = "Usage: herdr-code <install|update|status|repair|uninstall>";
 
 // SHA-256 of the runtime files of every published release. Repair restores a file only when its
 // bytes are one of these or it is missing, so a person's own edits are never overwritten.
@@ -145,9 +147,9 @@ function planFor(dir, action, state, current) {
   }
   const present = directory(dir) ? readdirSync(dir) : [];
   const move = {};
-  if (action === "remove" || state === "different")
+  if (action === "uninstall" || state === "different")
     for (const name of [receipt, ...files]) if (present.includes(name)) move[name] = sha(read(join(dir, name)));
-  const write = action === "remove" || state === "installed" ? "none" : state === "adoptable" ? "receipt" : "all";
+  const write = action === "uninstall" || state === "installed" ? "none" : state === "adoptable" ? "receipt" : "all";
   return { move, write };
 }
 
@@ -213,7 +215,7 @@ function deploy(home, mods, dir, action, before, data, current) {
     commit() {
       for (const name of moved) unlinkSync(join(backup, name));
       rmdirSync(backup);
-      if (action === "remove" && directory(dir)) {
+      if (action === "uninstall" && directory(dir)) {
         try { rmdirSync(dir); }
         catch (error) { if (error.code !== "ENOTEMPTY") throw error; }
       }
@@ -228,49 +230,75 @@ const older = (a, b) => {
   return false;
 };
 
-// Places or removes the Code button through the shared layout helper, after the mod changed.
-// Resolves the helper's result; "manual" means it changed nothing and returned a step for the person.
-async function placeButton(home, exclude = []) {
-  const { syncLayout } = await import("../lib/herdr-layout.js");
-  return syncLayout({ home, herdrApp: "herdr-app", exclude });
+// Places the Code button in the shown layout, after the mod changed. Resolves a result whose
+// state "manual" means nothing was changed and "manual" holds the step for the person.
+async function placeButton(home) {
+  const { place } = await import("../lib/herdr-code-button.js");
+  return place({ home, herdrApp: "herdr-app" });
 }
 
-async function buttonStatus(home) {
-  const { layoutStatus } = await import("../lib/herdr-layout.js");
-  return layoutStatus(home);
-}
-
-function describeButton(layout) {
-  if (!layout.placed) return "button not placed";
-  if (layout.modified?.length) return "button layout edited by hand (" + layout.modified.join(", ") + ")";
-  if (!layout.extensions?.includes("code")) return "button not placed";
-  return layout.shown ? "button shown" : "button placed, the window shows the layout \"" + layout.active + "\"";
+async function describeButton(home) {
+  const { buttonStatus } = await import("../lib/herdr-code-button.js");
+  const { active, placed, shown } = buttonStatus(home);
+  if (shown) return "button shown";
+  if (placed.length) return "button placed in " + placed.map(n => "\"" + n + "\"").join(", ") + ", the window shows \"" + active + "\"";
+  return "button not placed";
 }
 
 // Removal: take the button away while the mod is still there, so the window never names a
-// missing mod, then remove the mod, then sync once more. A button that cannot be taken away
-// keeps the mod; a mod that cannot be removed gets its button back.
+// missing mod, then remove the mod. A button that cannot be taken away keeps the mod; a mod
+// that cannot be removed gets its button back.
+// Herdr writes these editor files into every mod folder it sees. Uninstall deletes them with the
+// folder when nothing else is in it. An open window can write them again right after, so the
+// folder is checked a few times. Returns "none", "removed", "kept" (with the other names) or "again".
+// A failure here never turns the finished uninstall into an error: it is reported as "failed".
+function cleanFolder(dir) {
+  const pause = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+  const gone = error => { if (error.code !== "ENOENT") throw error; };
+  try {
+    for (let round = 0; round < 4; round++) {
+      if (!directory(dir)) return { state: round ? "removed" : "none" };
+      const names = readdirSync(dir);
+      const other = names.filter(name => !generated.includes(name) || !stat(join(dir, name))?.isFile());
+      if (other.length) return { state: "kept", other };
+      for (const name of names) try { unlinkSync(join(dir, name)); } catch (error) { gone(error); }
+      try { rmdirSync(dir); } catch (error) { if (error.code !== "ENOTEMPTY") gone(error); }
+      pause();
+    }
+    return { state: directory(dir) ? "again" : "removed" };
+  } catch (error) {
+    return { state: "failed", error: error.code ?? error.message };
+  }
+}
+
 async function removeAll(home, mods, dir, step, data, current, report, done) {
   if (!directory(home)) return report(done);
-  const before = await placeButton(home, ["code"]);
+  const { unplace } = await import("../lib/herdr-code-button.js");
+  const before = await unplace({ home, herdrApp: "herdr-app" });
   if (before.state === "manual") throw Error("The button was not removed, so the mod was kept. " + before.manual);
   if (step) {
     let change;
-    try { change = deploy(home, mods, dir, "remove", step, data, current); }
+    try { change = deploy(home, mods, dir, "uninstall", step, data, current); }
     catch (error) {
       await placeButton(home).catch(() => {});
       throw error;
     }
     change.commit();
   }
-  const after = await placeButton(home);
+  const folder = cleanFolder(dir);
   report(done);
-  announce(before.state !== "unchanged" ? before : after);
-  if (after.state === "manual") announce(after);
+  announce(before);
+  if (folder.state === "removed") console.log("herdr-code: deleted the folder " + dir + " with the editor files Herdr wrote there");
+  if (folder.state === "kept") console.log("herdr-code: kept the folder " + dir + ", because it holds other files: " + folder.other.join(", "));
+  if (folder.state === "again") console.log("herdr-code: Herdr wrote its editor files into " + dir + " again; close Herdr Desktop and run uninstall once more to delete the folder");
+  if (folder.state === "failed") console.log("herdr-code: could not delete the folder " + dir + " (" + folder.error + "); close Herdr Desktop and run uninstall once more");
+  if (step) console.log("herdr-code: kept on purpose: your SSH host aliases in " + join(home, "code-hosts.json") +
+    " and any Look choices for the layout \"" + "herdr-code" + "\" in " + join(home, "settings.json") + ".");
 }
 
 async function main(action, ...extra) {
   if (!action || ["--help", "-h"].includes(action)) return console.log(usage);
+  action = aliases[action] ?? action;
   if (action === "--version") return console.log(pkg.version);
   if (extra.length || !actions.includes(action)) throw Error(usage);
   if (process.env.HERDR_APP_HOME === "") throw Error("HERDR_APP_HOME is empty.");
@@ -305,7 +333,7 @@ async function main(action, ...extra) {
         const version = JSON.parse(read(join(dir, receipt))).version;
         text = "different (" + version + " installed, " + pkg.version + " available; run update)";
       }
-      if (present) text += ", " + describeButton(await buttonStatus(home));
+      if (present) text += ", " + await describeButton(home);
       return report(text);
     }
     if (state === "absent" && action === "update") throw Error("Mod absent. Run install first.");
@@ -315,9 +343,9 @@ async function main(action, ...extra) {
       if (!older(version, pkg.version))
         throw Error("Version " + version + " is installed. Run update to switch to " + pkg.version + ".");
     }
-    if (action === "remove") {
+    if (action === "uninstall") {
       if (state !== "absent") step = { state, move: planFor(dir, action, state, current).move };
-      done = state === "absent" ? "absent" : "removed";
+      done = state === "absent" ? "not installed, nothing to uninstall" : "uninstalled";
     } else if (state === "installed") {
       done = action === "update" ? "up to date" : "installed";
     } else {
@@ -325,9 +353,9 @@ async function main(action, ...extra) {
       done = state === "adoptable" ? "adopted" : state === "different" ? "updated to " + pkg.version : "installed";
     }
   }
-  if (step && action !== "remove") check(data, current);
+  if (step && action !== "uninstall") check(data, current);
 
-  if (action === "remove") return removeAll(home, mods, dir, step, data, current, report, done);
+  if (action === "uninstall") return removeAll(home, mods, dir, step, data, current, report, done);
 
   // The mod step stays revertible until the button follows it. Without a profile there is no layout.
   const change = step ? deploy(home, mods, dir, action, step, data, current) : null;
@@ -348,9 +376,10 @@ function announce(layout) {
   if (layout.state === "manual") {
     console.log("herdr-code: the Code button was not placed; the palette entry Open in VS Code works. Manual step:");
     console.log(layout.manual);
-  } else if (layout.state !== "unchanged") {
+  } else if (!["unchanged", "kept"].includes(layout.state)) {
     console.log("herdr-code: " + layout.message);
   }
+  for (const note of layout.notes ?? []) console.log("herdr-code: " + note);
 }
 
 // npx runs this file through a link in node_modules/.bin. Tests import it without running it.

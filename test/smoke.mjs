@@ -32,7 +32,7 @@ try {
       [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", temp], env, 0, root);
     const [archive] = JSON.parse(result);
     assert.deepEqual(archive.files.map(file => file.path).sort(), [
-      "LICENSE", "README.md", "RECIPE.md", "bin/herdr-code.js", "lib/herdr-layout.js", "package.json",
+      "LICENSE", "README.md", "RECIPE.md", "bin/herdr-code.js", "lib/herdr-code-button.js", "package.json",
       ...runtime.map(name => "mods/herdr-code/" + name),
     ].sort());
     // npm exec is the npx entry point. Use the actual archive and an empty offline cache.
@@ -51,18 +51,18 @@ try {
 
   run(temp, "herdr-app", ["check", dir], env);
   const generated = ["gpui-kit.d.ts", "jsconfig.json"].filter(name => existsSync(join(dir, name)));
-  const originals = generated.map(name => readFileSync(join(dir, name)));
-  assert.match(cli("remove"), /herdr-code: removed/);
+  assert.match(cli("uninstall"), /herdr-code: uninstalled[\s\S]*deleted the folder/);
+  assert.match(cli("uninstall"), /not installed, nothing to uninstall/);
+  assert.match(cli("remove"), /not installed, nothing to uninstall/);
   assert.match(cli("status"), /herdr-code: absent/);
-  assert.deepEqual(existsSync(dir) ? readdirSync(dir).sort() : [], generated);
+  assert.equal(existsSync(dir), false);
   assert.match(cli("install"), /herdr-code: installed/);
   assert.match(cli("update"), /herdr-code: up to date/);
   assert.match(cli("status"), /herdr-code: installed/);
-  assert.deepEqual(generated.map(name => readFileSync(join(dir, name))), originals);
   cli("remove");
   for (const name of ["settings.json", "code-hosts.json", "keys.json"])
     assert.equal(readFileSync(join(home, name), "utf8"), "{}\n");
-  console.log(`${packed ? "Packed CLI" : "Clean profile"} passed with ${generated.length} Herdr support files preserved.`);
+  console.log(`${packed ? "Packed CLI" : "Clean profile"} passed; uninstall deleted ${generated.length} Herdr editor files with the folder.`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
