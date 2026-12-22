@@ -5,7 +5,7 @@
 ## [0.2.2] - 2026-12-22
 
 - The first version on npm. 0.2.0 and 0.2.1 were tagged but never published to npm; the package contents are those of 0.2.0.
-- The release workflow publishes through npm trusted publishing (OIDC) only, with provenance; no npm token is stored anywhere. A refused publication fails the job with a message about the trusted publisher. The registry starts with an empty placeholder `0.0.0-stage` that is not a usable version (RELEASING.md).
+- The release workflow publishes through npm trusted publishing (OIDC) only, with provenance; no npm token is stored anywhere. A refused publication fails the job with a message about the trusted publisher. The registry starts with an empty placeholder `0.0.0-placeholder` that is not a usable version (RELEASING.md).
 
 ## [0.2.1] - 2026-12-22 - not published
 
