@@ -1,6 +1,6 @@
 {
   "name": "@ainova-systems/herdr-code",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "A Code button in Herdr Desktop's tab row: open the active terminal's folder in VS Code, locally or over Remote - SSH.",
   "keywords": [
     "herdr",
