@@ -28,15 +28,17 @@ try {
   if (packed) {
     const npm = env.npm_execpath;
     assert.ok(npm, "Use npm run smoke:pack");
+    // The release workflow sets the folder to keep and publish the archive tested here.
+    const packDir = env.HERDR_CODE_PACK_DIR || temp;
     const result = run(temp, process.execPath,
-      [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", temp], env, 0, root);
+      [npm, "pack", "--ignore-scripts", "--json", "--pack-destination", packDir], env, 0, root);
     const [archive] = JSON.parse(result);
     assert.deepEqual(archive.files.map(file => file.path).sort(), [
       "LICENSE", "README.md", "RECIPE.md", "bin/herdr-code.js", "lib/herdr-code-button.js", "package.json",
       ...runtime.map(name => "mods/herdr-code/" + name),
     ].sort());
     // npm exec is the npx entry point. Use the actual archive and an empty offline cache.
-    args = [npm, "exec", "--yes", "--offline", "--ignore-scripts", "--package=" + join(temp, archive.filename), "--", "herdr-code"];
+    args = [npm, "exec", "--yes", "--offline", "--ignore-scripts", "--package=" + join(packDir, archive.filename), "--", "herdr-code"];
   }
   const cli = action => run(temp, process.execPath, [...args, action], env);
   assert.match(cli("status"), /herdr-code: absent/);

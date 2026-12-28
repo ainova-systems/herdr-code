@@ -4,7 +4,11 @@ A release is a GitHub Release on `main`; `.github/workflows/release.yml` does th
 
 1. In a pull request, set `version` in `package.json` (`npm version --no-git-tag-version X.Y.Z`), turn `## [Unreleased]` in `CHANGELOG.md` into `## [X.Y.Z]`, and add the digests of the previous release's runtime files to `shipped` in `bin/herdr-code.js` if they changed, so `repair` recognises them.
 2. After it merges, publish a GitHub Release tagged `vX.Y.Z` on `main`, or `vX.Y.Z-rc.N` marked as a prerelease.
-3. The workflow checks that the tag matches `package.json` and sits on `main`, runs the tests and both smoke runs with the real `herdr-app check` of Herdr Desktop 0.1.21, and publishes to npm (`latest`, or `next` for a release candidate) with provenance. A version that is already on the registry is not published again.
+3. The workflow does the rest in two jobs:
+   - `package` checks that the tag matches `package.json` and sits on `main`, runs the tests and both smoke runs with the real `herdr-app check` of Herdr Desktop 0.1.21, and keeps the archive the packed smoke run tested as the workflow artifact `npm-package`.
+   - `publish` waits for it and publishes that archive to npm (`latest`, or `next` for a release candidate) with provenance. A version that is already on the registry is not published again.
+
+A pull request that changes the workflow, `package.json` or `test/smoke.mjs` runs `package` only. `publish` runs on the release event only, and it alone has `id-token: write`, the permission npm trusts. It checks out nothing and runs no project code; keep it that way, and give that permission to no job that runs tests or scripts.
 
 Publishing authenticates through npm trusted publishing (GitHub Actions OIDC) only; no npm token is stored in the repository, its secrets or the workflow. It needs this trusted publisher on npmjs.com for `@ainova-systems/herdr-code`: organisation `ainova-systems`, repository `herdr-code`, workflow file `release.yml`, no environment, npm publish, npm stage publish and npm dist-tag allowed. Renaming the workflow file breaks publishing until the configuration names the new file. When npm refuses a publication, the job fails with a message about the trusted publisher.
 
