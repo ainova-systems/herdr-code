@@ -7,8 +7,13 @@ name: Release
 #   vX.Y.Z-rc.N -> npm dist-tag `next` (GitHub prerelease required)
 #   vX.Y.Z      -> npm `latest`
 # The tag's base X.Y.Z must match package.json, and its commit must be on main.
-# A pull request that changes this workflow or the package manifest runs the same checks without
-# publishing anything.
+# A pull request that changes this workflow, the pack test or the package manifest runs the same
+# checks without publishing anything.
+#
+# Two jobs, so that no project code runs where npm can be reached with a publishing identity:
+#   package - every check and the archive; runs project code, has no id-token.
+#   publish - release event only; publishes that archive, with no checkout and no project script.
+# Give id-token to no job that runs project code or that a pull request starts.
 #
 # Authenticates to npm through trusted publishing (GitHub Actions OIDC) only: no npm token is
 # stored or passed. It depends on the trusted publisher configured for the package on npmjs.com -
@@ -25,6 +30,7 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'package.json'
+      - 'test/smoke.mjs'
 
 concurrency:
   group: release-${{ github.event.release.tag_name || github.ref }}
@@ -40,12 +46,14 @@ env:
   HERDR_APP_SHA256: bcd5055b2309268cdd9e7fa4b6ddfa3e3abc5c6ffb133dcbe61cea44a4a51d35
 
 jobs:
-  npm:
-    name: npm ${{ github.event.release.tag_name || 'dry run' }}
+  package:
+    name: package ${{ github.event.release.tag_name || 'dry run' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm trusted publishing (OIDC) and provenance
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      channel: ${{ steps.ver.outputs.channel }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -53,14 +61,13 @@ jobs:
           ref: ${{ github.event.release.tag_name || github.sha }}
           fetch-depth: 0
 
-      # No dependency cache: the job that can publish restores nothing another run wrote.
+      # No dependency cache: the archive to publish is built from nothing another run wrote.
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
 
-      # Installed before the pack test, so the npm that packs the package publishes it.
+      # The same npm version packs the package here and publishes it below.
       - name: Install npm
         run: |
           set -euo pipefail
@@ -132,22 +139,73 @@ jobs:
       - name: Smoke with the real checker
         run: npm run smoke
 
+      # Keeps the archive it tested; that file is the one published.
       - name: Pack and run the packed CLI through npm exec
-        run: npm run smoke:pack
-
-      - name: Publish
-        if: github.event_name == 'release'
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
-          CHANNEL: ${{ steps.ver.outputs.channel }}
+          HERDR_CODE_PACK_DIR: ${{ runner.temp }}/package
+        run: |
+          mkdir -p "$HERDR_CODE_PACK_DIR"
+          npm run smoke:pack
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: package
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      # No checkout: the archive is the only thing this job takes from the project.
+      - name: Download the archive
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/package
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Install npm
         run: |
           set -euo pipefail
-          NAME="$(node -p "require('./package.json').name")"
+          npm install -g "npm@$NPM_VERSION"
+          npm --version
+
+      - name: Publish
+        env:
+          PACKAGE_DIR: ${{ runner.temp }}/package
+          VERSION: ${{ needs.package.outputs.version }}
+          CHANNEL: ${{ needs.package.outputs.channel }}
+        run: |
+          set -euo pipefail
+          ARCHIVES=("$PACKAGE_DIR"/*.tgz)
+          [ "${#ARCHIVES[@]}" -eq 1 ] && [ -f "${ARCHIVES[0]}" ] || {
+            echo "expected exactly one archive in the artifact" >&2
+            exit 1
+          }
+          ARCHIVE="${ARCHIVES[0]}"
+          MANIFEST="$(tar -xzOf "$ARCHIVE" package/package.json)"
+          NAME="$(jq -r .name <<< "$MANIFEST")"
+          PACKED="$(jq -r .version <<< "$MANIFEST")"
+          [ "$PACKED" = "$VERSION" ] || {
+            echo "archive version $PACKED does not match release version $VERSION" >&2
+            exit 1
+          }
           if [ -n "$(npm view "$NAME@$VERSION" version 2>/dev/null)" ]; then
             echo "$NAME@$VERSION is already on the registry; nothing to publish."
             exit 0
           fi
-          if ! npm publish --provenance --access public --tag "$CHANNEL"; then
+          if ! npm publish "$ARCHIVE" --ignore-scripts --provenance --access public --tag "$CHANNEL"; then
             echo "::error::npm did not accept the publication of $NAME@$VERSION through trusted publishing. Check on npmjs.com that $NAME exists and has a trusted publisher for GitHub Actions with organisation ainova-systems, repository herdr-code, workflow file release.yml, no environment and npm publish allowed, and that it has not expired (a new one must publish within two days). See RELEASING.md."
             exit 1
           fi

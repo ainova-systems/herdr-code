@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The release workflow runs the tests and packs the package in a job that cannot publish; a separate job, on a GitHub Release only, publishes that tested archive without running project code. The package contents do not change.
+
 ## [0.2.4] - 2026-12-22
 
 - The Code button moved to the right end of the tab row, in the style of Files and Changes: right before them when they are shown, right before the window buttons when they are hidden. It follows Herdr's Files and Changes setting without changing it, and in a narrow row it steps aside before the active tab does.
