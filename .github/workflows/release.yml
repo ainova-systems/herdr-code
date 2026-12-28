@@ -155,7 +155,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: publish ${{ github.event.release.tag_name || '(release only)' }}
+    name: publish
     needs: package
     if: github.event_name == 'release'
     runs-on: ubuntu-latest
